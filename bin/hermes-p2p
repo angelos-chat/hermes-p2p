@@ -1,0 +1,114 @@
+#!/bin/sh
+set -eu
+
+# Portable POSIX launcher for hermes-p2p CLI.
+# Resolves symlinks cleanly, prefers a bundled Node binary when present,
+# disables test overrides in production (euid==0 or installed release dir),
+# and dispatches host-side VPS lifecycle commands (upgrade, uninstall, reconcile, rollback)
+# to the installed host lifecycle script (libexec/install.sh).
+
+resolve_script_dir() {
+  target="$1"
+  while [ -L "$target" ]; do
+    link="$(readlink "$target")"
+    case "$link" in
+      /*) target="$link" ;;
+      *) target="$(dirname "$target")/$link" ;;
+    esac
+  done
+  CDPATH='' cd -P -- "$(dirname "$target")" && pwd
+}
+
+BIN_DIR="$(resolve_script_dir "$0")"
+BASE_DIR="$(CDPATH='' cd -P -- "$BIN_DIR/.." && pwd)"
+
+# Inspect subcommand (skipping option values) to dispatch VPS host lifecycle commands.
+find_subcmd() {
+  skip_next=0
+  want_help=0
+  for a in "$@"; do
+    if [ "$skip_next" -eq 1 ]; then skip_next=0; continue; fi
+    case "$a" in
+      -h|--help) want_help=1 ;;
+      --qr|--qr=*|--no-qr|--qr-columns=*|--qr-too-narrow=*|--qr-no-color) ;;
+      --instance|-i|--state|--config-dir|--label|--ttl|--bootstrap|--name-hint|--wait|--timeout|--version|--confirm-instance|--tarball|--sha256sums|--root|--prefix|--image|--gateway-uid|--gateway-gid)
+        skip_next=1 ;;
+      --) break ;;
+      -*) ;;
+      *)
+        if [ "$want_help" -eq 0 ]; then
+          printf '%s\n' "$a"
+        fi
+        return 0
+        ;;
+    esac
+  done
+  printf '\n'
+}
+
+SUBCMD="$(find_subcmd "$@")"
+case "$SUBCMD" in
+  upgrade|uninstall|reconcile|rollback)
+    LIFECYCLE_SH=""
+    if [ -f "$BASE_DIR/libexec/install.sh" ]; then
+      LIFECYCLE_SH="$BASE_DIR/libexec/install.sh"
+    elif [ -f "$BASE_DIR/install.sh" ]; then
+      LIFECYCLE_SH="$BASE_DIR/install.sh"
+    fi
+    if [ -n "$LIFECYCLE_SH" ]; then
+      # Rebuild argv removing the bare subcommand token and adding --mode systemd --<subcmd>.
+      # Use positional parameters safely without eval.
+      mode_flag="--${SUBCMD}"
+      removed=0
+      skip_next=0
+      # Count args and reconstruct via a loop appending to "$@"
+      orig_count="$#"
+      idx=0
+      while [ "$idx" -lt "$orig_count" ]; do
+        cur="$1"
+        shift
+        idx=$((idx + 1))
+        if [ "$skip_next" -eq 1 ]; then
+          skip_next=0
+          set -- "$@" "$cur"
+          continue
+        fi
+        if [ "$removed" -eq 0 ] && [ "$cur" = "$SUBCMD" ]; then
+          removed=1
+          continue
+        fi
+        case "$cur" in
+          --instance|-i|--state|--config-dir|--version|--confirm-instance|--tarball|--sha256sums|--root|--prefix|--image|--gateway-uid|--gateway-gid)
+            skip_next=1 ;;
+        esac
+        set -- "$@" "$cur"
+      done
+      exec sh "$LIFECYCLE_SH" --mode systemd "$mode_flag" "$@"
+    fi
+    ;;
+esac
+
+REAL_UID="$(id -u)"
+IS_INSTALLED=0
+if [ -x "$BASE_DIR/node/bin/node" ]; then
+  IS_INSTALLED=1
+else
+  case "$BASE_DIR" in
+    /opt/hermes-p2p|/opt/hermes-p2p/*|*/releases/*|/usr/local/*|/usr/*) IS_INSTALLED=1 ;;
+  esac
+fi
+
+if [ "$REAL_UID" -ne 0 ] && [ "$IS_INSTALLED" -eq 0 ] && [ -n "${HERMES_P2P_NODE:-}" ] && [ -x "${HERMES_P2P_NODE}" ]; then
+  NODE_BIN="$HERMES_P2P_NODE"
+elif [ -x "$BASE_DIR/node/bin/node" ]; then
+  NODE_BIN="$BASE_DIR/node/bin/node"
+elif [ -x "/usr/local/bin/node" ]; then
+  NODE_BIN="/usr/local/bin/node"
+elif command -v node >/dev/null 2>&1; then
+  NODE_BIN="$(command -v node)"
+else
+  echo "hermes-p2p: node binary not found" >&2
+  exit 1
+fi
+
+exec "$NODE_BIN" "$BASE_DIR/src/cli.mjs" "$@"

@@ -1,0 +1,28 @@
+[Unit]
+Description=Hermes P2P Ticket Relay (%i)
+After=network.target
+
+[Service]
+Type=simple
+# User, HERMES_HOME, HOME, HERMES_BIN, PATH, and ExecStartPre=+install are set in
+# /etc/systemd/system/hermes-p2p-ticketer@%i.service.d/override.conf by install.sh.
+# Note: EnvironmentFile= is intentionally omitted so properly escaped drop-in Environment=
+# values are never overridden by raw key=value lines.
+# Note: The gateway user is NEVER added to hermes-p2p-ipc-%i; setgid 2750 on
+# /run/hermes-p2p/%i assigns group ownership to tickets.sock so cross-instance
+# ticketers cannot access each other's IPC socket.
+Environment=HERMES_BIN=/usr/local/bin/hermes
+ExecStart=/opt/hermes-p2p/current/node/bin/node /opt/hermes-p2p/current/src/ticket-relay.mjs --socket /run/hermes-p2p/%i/tickets.sock --socket-mode 0660 --hermes-bin ${HERMES_BIN}
+Restart=on-failure
+RestartSec=5s
+
+# Hardening (D10):
+# - No PrivateTmp (would hide /tmp/hermes-gw-<hash>/control.sock fallback).
+# - No ProtectHome (gateway home may reside under /home/<user>).
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+UMask=0077
+RestrictAddressFamilies=AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,596 @@
+# Public container image and GitHub Release workflow for angelos-chat/hermes-p2p.
+# On pushed v* tags:
+#   1. `image`: builds & pushes the multi-arch container image to ghcr.io/<owner>/hermes-p2p,
+#      signs it keyless with GitHub Actions OIDC (cosign), and smoke-tests both platforms.
+#   2. `release-build` (read-only, no OIDC): renders release templates with the immutable
+#      image digest, builds GPG-verified amd64/arm64 VPS tarballs using the pinned Node.js
+#      release, writes SHA256SUMS, and uploads the build artifact.
+#   3. `release-publish` (contents: write + id-token: write, never runs npm or repo code):
+#      downloads & verifies the artifact, keyless-signs and verifies SHA256SUMS.sigstore.json,
+#      and atomically publishes the GitHub Release.
+# Every action is pinned by full commit SHA.
+name: release-image
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-image-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write   # push to GHCR with the workflow's GITHUB_TOKEN
+      id-token: write   # cosign keyless signing + build provenance
+    outputs:
+      image: ${{ steps.name.outputs.image }}
+      digest: ${{ steps.build.outputs.digest }}
+    env:
+      REF_TAG: ${{ github.ref_name }}
+    steps:
+      - name: Validate tag
+        run: |
+          # Strict SemVer 2.0 (no build metadata): vMAJOR.MINOR.PATCH[-PRERELEASE]
+          re='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?$'
+          if ! printf '%s' "$REF_TAG" | grep -Eq "$re"; then
+            echo "::error::not a strict SemVer release tag: $REF_TAG"; exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.REF_TAG }}
+          persist-credentials: false
+
+      - name: Image name (lowercase owner)
+        id: name
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/hermes-p2p" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ steps.name.outputs.image }}
+          tags: |
+            type=semver,pattern={{version}},value=${{ env.REF_TAG }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ env.REF_TAG }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.licenses=MIT
+            org.opencontainers.image.title=hermes-p2p
+
+      - name: Require image tags
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          [ -n "$TAGS" ] || { echo "::error::metadata-action produced no image tags for $REF_TAG"; exit 1; }
+          printf '%s\n' "$TAGS"
+
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          build-args: APP_VERSION=${{ env.REF_TAG }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          provenance: false   # buildx provenance embeds the GitHub push event (pusher email) even in mode=min; cosign + SBOM cover the image
+          sbom: true
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign image (keyless)
+        env:
+          REF: ${{ steps.name.outputs.image }}@${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "$REF"
+
+      - name: Smoke-test the pushed image
+        env:
+          REF: ${{ steps.name.outputs.image }}@${{ steps.build.outputs.digest }}
+        run: |
+          for plat in linux/amd64 linux/arm64; do
+            # The local store holds one platform per digest: drop it before pulling the next.
+            docker image rm -f "$REF" >/dev/null 2>&1 || true
+            docker run --rm --pull always --platform "$plat" --network none --read-only --cap-drop ALL \
+              --security-opt no-new-privileges "$REF" --smoke-test
+          done
+          docker image rm -f "$REF" >/dev/null 2>&1 || true
+          docker run --rm --network none --entrypoint /bin/cat "$REF" /usr/local/share/hermes-p2p/version
+          docker run --rm --network none --entrypoint /bin/cat "$REF" /opt/hermes-p2p/src/ticket-relay.mjs > /dev/null
+
+      - name: Summary
+        env:
+          REF: ${{ steps.name.outputs.image }}@${{ steps.build.outputs.digest }}
+        run: |
+          {
+            echo "### hermes-p2p ${REF_TAG}"
+            echo
+            echo "Pinned image reference (the immutable digest for deployments):"
+            echo
+            echo '```'
+            echo "$REF"
+            echo '```'
+            echo
+            echo "Verify: \`cosign verify $REF --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity-regexp '^https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release-image.yml@refs/tags/v'\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "IMAGE_REF=$REF"
+
+  release-build:
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      REF_TAG: ${{ github.ref_name }}
+      IMAGE_NAME: ${{ needs.image.outputs.image }}
+      IMAGE_DIGEST: ${{ needs.image.outputs.digest }}
+    steps:
+      - name: Prepare release metadata
+        id: meta
+        run: |
+          set -euo pipefail
+          # Strict SemVer 2.0 (no build metadata): vMAJOR.MINOR.PATCH[-PRERELEASE]
+          re='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?$'
+          if ! printf '%s' "$REF_TAG" | grep -Eq "$re"; then
+            echo "::error::not a strict SemVer release tag: $REF_TAG"; exit 1
+          fi
+          if ! printf '%s' "$IMAGE_DIGEST" | grep -Eq '^sha256:[0-9a-f]{64}$'; then
+            echo "::error::invalid image digest from image job: $IMAGE_DIGEST"; exit 1
+          fi
+          if ! printf '%s' "$IMAGE_NAME" | grep -Eq '^ghcr\.io/[a-z0-9._-]+/hermes-p2p$'; then
+            echo "::error::unexpected image name from image job: $IMAGE_NAME"; exit 1
+          fi
+          ver="${REF_TAG#v}"
+          pinned_image="${IMAGE_NAME}@${IMAGE_DIGEST}"
+          release_base="https://github.com/${GITHUB_REPOSITORY}/releases/download/v{VERSION}"
+          cosign_issuer="https://token.actions.githubusercontent.com"
+          repo_re="$(printf '%s' "$GITHUB_REPOSITORY" | awk '{
+            out = ""
+            for (i = 1; i <= length($0); i++) {
+              c = substr($0, i, 1)
+              if (index(".^$*+?()[]{}|\\", c) > 0) out = out "\\" c
+              else out = out c
+            }
+            print out
+          }')"
+          cosign_id_re="^https://github\\.com/${repo_re}/\\.github/workflows/release-image\\.yml@refs/tags/v.*$"
+          {
+            printf 'ver=%s\n' "$ver"
+            printf 'pinned_image=%s\n' "$pinned_image"
+            printf 'release_base=%s\n' "$release_base"
+            printf 'cosign_issuer=%s\n' "$cosign_issuer"
+            printf 'cosign_id_re=%s\n' "$cosign_id_re"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.REF_TAG }}
+          persist-credentials: false
+
+      - name: Read pinned Node version
+        id: node-pin
+        run: |
+          set -euo pipefail
+          # Read NODE_VERSION from the single source (scripts/build-tarball.sh, checked by lint:node-pins).
+          node_version="$(awk -F'"' '$1 == "NODE_VERSION=" && NF == 3 { print $2; exit }' scripts/build-tarball.sh)"
+          if ! printf '%s' "$node_version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::could not read NODE_VERSION from scripts/build-tarball.sh: $node_version"; exit 1
+          fi
+          printf 'node_version=%s\n' "$node_version" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.node-pin.outputs.node_version }}
+
+      - name: Render release artifacts
+        env:
+          VER: ${{ steps.meta.outputs.ver }}
+          PINNED_IMAGE: ${{ steps.meta.outputs.pinned_image }}
+          RELEASE_BASE: ${{ steps.meta.outputs.release_base }}
+          COSIGN_ISSUER: ${{ steps.meta.outputs.cosign_issuer }}
+          COSIGN_ID_RE: ${{ steps.meta.outputs.cosign_id_re }}
+        run: |
+          set -euo pipefail
+          sh scripts/release-vars.sh \
+            --release-base-url "$RELEASE_BASE" \
+            --image "$PINNED_IMAGE" \
+            --version "$VER" \
+            --cosign-oidc-issuer "$COSIGN_ISSUER" \
+            --cosign-identity-regexp "$COSIGN_ID_RE" \
+            --out-dir dist/rendered
+          sh scripts/release-vars.sh --check-no-placeholders dist/rendered
+
+      - name: Build VPS tarballs and SHA256SUMS
+        env:
+          VER: ${{ steps.meta.outputs.ver }}
+        run: |
+          set -euo pipefail
+          # Uses build-tarball.sh's single-source NODE_VERSION default (enforced by lint:node-pins).
+          mkdir -p dist/publish
+          sh scripts/build-tarball.sh --version "$VER" --arch amd64 --install-sh dist/rendered/install.sh --out-dir dist/publish
+          sh scripts/build-tarball.sh --version "$VER" --arch arm64 --install-sh dist/rendered/install.sh --out-dir dist/publish
+          cp dist/rendered/install.sh dist/publish/install.sh
+          cp dist/rendered/deploy/docker/compose.p2p.yml dist/publish/compose.p2p.yml
+          cp README.md dist/publish/README.md
+          cp THIRD_PARTY_NOTICES dist/publish/THIRD_PARTY_NOTICES
+          sh scripts/release-vars.sh --check-no-placeholders dist/publish
+          (
+            cd dist/publish
+            sha256sum \
+              "hermes-p2p-v${VER}-linux-amd64.tar.gz" \
+              "hermes-p2p-v${VER}-linux-arm64.tar.gz" \
+              install.sh \
+              compose.p2p.yml \
+              THIRD_PARTY_NOTICES > SHA256SUMS
+            sha256sum --strict -c SHA256SUMS
+          )
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-dist
+          path: dist/publish
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  release-publish:
+    needs: [image, release-build]
+    concurrency:
+      group: release-publish
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write   # create/publish GitHub Release and upload release assets
+      id-token: write   # cosign keyless blob signing (SHA256SUMS.sigstore.json)
+    env:
+      REF_TAG: ${{ github.ref_name }}
+      IMAGE_NAME: ${{ needs.image.outputs.image }}
+      IMAGE_DIGEST: ${{ needs.image.outputs.digest }}
+    steps:
+      - name: Prepare release metadata
+        id: meta
+        run: |
+          set -euo pipefail
+          # Independently validate tag and image outputs (never trust build-job outputs for signing policy).
+          re='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?$'
+          if ! printf '%s' "$REF_TAG" | grep -Eq "$re"; then
+            echo "::error::not a strict SemVer release tag: $REF_TAG"; exit 1
+          fi
+          if ! printf '%s' "$IMAGE_DIGEST" | grep -Eq '^sha256:[0-9a-f]{64}$'; then
+            echo "::error::invalid image digest from image job: $IMAGE_DIGEST"; exit 1
+          fi
+          if ! printf '%s' "$IMAGE_NAME" | grep -Eq '^ghcr\.io/[a-z0-9._-]+/hermes-p2p$'; then
+            echo "::error::unexpected image name from image job: $IMAGE_NAME"; exit 1
+          fi
+          ver="${REF_TAG#v}"
+          pinned_image="${IMAGE_NAME}@${IMAGE_DIGEST}"
+          cosign_issuer="https://token.actions.githubusercontent.com"
+          repo_re="$(printf '%s' "$GITHUB_REPOSITORY" | awk '{
+            out = ""
+            for (i = 1; i <= length($0); i++) {
+              c = substr($0, i, 1)
+              if (index(".^$*+?()[]{}|\\", c) > 0) out = out "\\" c
+              else out = out c
+            }
+            print out
+          }')"
+          cosign_id_re="^https://github\\.com/${repo_re}/\\.github/workflows/release-image\\.yml@refs/tags/v.*$"
+          {
+            printf 'ver=%s\n' "$ver"
+            printf 'pinned_image=%s\n' "$pinned_image"
+            printf 'cosign_issuer=%s\n' "$cosign_issuer"
+            printf 'cosign_id_re=%s\n' "$cosign_id_re"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Download release artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-dist
+          path: dist
+
+      - name: Verify downloaded artifacts
+        env:
+          VER: ${{ steps.meta.outputs.ver }}
+        run: |
+          set -euo pipefail
+          expected_checksummed=(
+            "hermes-p2p-v${VER}-linux-amd64.tar.gz"
+            "hermes-p2p-v${VER}-linux-arm64.tar.gz"
+            install.sh
+            compose.p2p.yml
+            THIRD_PARTY_NOTICES
+          )
+          expected_downloaded=(
+            "${expected_checksummed[@]}"
+            README.md
+            SHA256SUMS
+          )
+          for f in "${expected_downloaded[@]}"; do
+            if [ ! -f "dist/$f" ] || [ -L "dist/$f" ]; then
+              echo "::error::missing or non-regular release artifact: dist/$f" >&2
+              exit 1
+            fi
+          done
+          python3 - dist/SHA256SUMS "${expected_checksummed[@]}" <<'PY'
+          import re, sys
+
+          sums_path = sys.argv[1]
+          expected = sys.argv[2:]
+          with open(sums_path, "rb") as f:
+              raw = f.read()
+          if not raw or not raw.endswith(b"\n") or b"\r" in raw or b"\x00" in raw:
+              sys.stderr.write("::error::dist/SHA256SUMS must be LF-terminated ASCII text\n")
+              sys.exit(1)
+          try:
+              lines = raw.decode("ascii").split("\n")[:-1]
+          except UnicodeDecodeError:
+              sys.stderr.write("::error::dist/SHA256SUMS contains non-ASCII bytes\n")
+              sys.exit(1)
+
+          line_re = re.compile(r"^[0-9a-f]{64}  ([^\s/]+)\Z")
+          seen = []
+          seen_set = set()
+          for lineno, line in enumerate(lines, 1):
+              m = line_re.match(line)
+              if not m:
+                  sys.stderr.write(f"::error::malformed dist/SHA256SUMS line {lineno}: {line!r}\n")
+                  sys.exit(1)
+              name = m.group(1)
+              if name in seen_set:
+                  sys.stderr.write(f"::error::duplicate entry in dist/SHA256SUMS line {lineno}: {name}\n")
+                  sys.exit(1)
+              seen.append(name)
+              seen_set.add(name)
+
+          if len(seen) != len(expected) or seen_set != set(expected):
+              sys.stderr.write(
+                  "::error::dist/SHA256SUMS file list does not match expected asset set\n"
+                  f"Expected: {sorted(expected)}\n"
+                  f"Actual: {sorted(seen)}\n"
+              )
+              sys.exit(1)
+          PY
+          (cd dist && sha256sum --strict -c SHA256SUMS)
+          leaked="$(awk '/@@[A-Z][A-Z0-9_]*@@/ { printf "%s:%d:%s\n", FILENAME, FNR, $0 }' \
+            dist/install.sh dist/compose.p2p.yml dist/README.md dist/THIRD_PARTY_NOTICES dist/SHA256SUMS)"
+          if [ -n "$leaked" ]; then
+            echo "::error::unsubstituted placeholder(s) survived in dist/:" >&2
+            printf '%s\n' "$leaked" >&2
+            exit 1
+          fi
+
+      - name: Check existing release state
+        id: existing
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tmp_err="$(mktemp)"
+          trap 'rm -f "$tmp_err"' EXIT
+          already_published="false"
+          if existing_json="$(gh release view "$REF_TAG" --json isDraft 2>"$tmp_err")"; then
+            is_draft="$(printf '%s' "$existing_json" | python3 -c 'import json, sys; d = json.load(sys.stdin); print("true" if d.get("isDraft") is True else ("false" if d.get("isDraft") is False else "invalid"))')"
+            if [ "$is_draft" = "false" ]; then
+              already_published="true"
+            elif [ "$is_draft" != "true" ]; then
+              echo "::error::unexpected isDraft value for ${REF_TAG}: ${is_draft}" >&2
+              exit 1
+            fi
+          else
+            view_err="$(cat "$tmp_err")"
+            if ! printf '%s' "$view_err" | grep -qi 'release not found'; then
+              echo "::error::gh release view ${REF_TAG} failed: ${view_err}" >&2
+              exit 1
+            fi
+          fi
+          printf 'already_published=%s\n' "$already_published" >> "$GITHUB_OUTPUT"
+
+      - if: steps.existing.outputs.already_published != 'true'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign and verify SHA256SUMS (keyless)
+        if: steps.existing.outputs.already_published != 'true'
+        env:
+          COSIGN_ISSUER: ${{ steps.meta.outputs.cosign_issuer }}
+          COSIGN_ID_RE: ${{ steps.meta.outputs.cosign_id_re }}
+        run: |
+          set -euo pipefail
+          cosign sign-blob --yes --bundle dist/SHA256SUMS.sigstore.json dist/SHA256SUMS
+          cosign verify-blob \
+            --bundle dist/SHA256SUMS.sigstore.json \
+            --certificate-oidc-issuer "$COSIGN_ISSUER" \
+            --certificate-identity-regexp "$COSIGN_ID_RE" \
+            dist/SHA256SUMS
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          VER: ${{ steps.meta.outputs.ver }}
+          PINNED_IMAGE: ${{ steps.meta.outputs.pinned_image }}
+          COSIGN_ISSUER: ${{ steps.meta.outputs.cosign_issuer }}
+          COSIGN_ID_RE: ${{ steps.meta.outputs.cosign_id_re }}
+        run: |
+          set -euo pipefail
+          tmp_err="$(mktemp)"
+          trap 'rm -f "$tmp_err" release-notes.md' EXIT
+
+          expected_asset_names=(
+            "hermes-p2p-v${VER}-linux-amd64.tar.gz"
+            "hermes-p2p-v${VER}-linux-arm64.tar.gz"
+            install.sh
+            compose.p2p.yml
+            README.md
+            THIRD_PARTY_NOTICES
+            SHA256SUMS
+            SHA256SUMS.sigstore.json
+          )
+          asset_paths=(
+            "dist/hermes-p2p-v${VER}-linux-amd64.tar.gz"
+            "dist/hermes-p2p-v${VER}-linux-arm64.tar.gz"
+            dist/install.sh
+            dist/compose.p2p.yml
+            dist/README.md
+            dist/THIRD_PARTY_NOTICES
+            dist/SHA256SUMS
+            dist/SHA256SUMS.sigstore.json
+          )
+
+          # Idempotent / atomic re-run handling:
+          # - Published release with exact expected asset set: exit 0 with notice (never clobber).
+          # - Published release with mismatched asset set: fail loudly (never clobber single assets).
+          # - Incomplete draft release: delete the draft (preserving the tag) and recreate cleanly.
+          existing_json=""
+          if existing_json="$(gh release view "$REF_TAG" --json isDraft,assets 2>"$tmp_err")"; then
+            is_draft="$(printf '%s' "$existing_json" | python3 -c 'import json, sys; d = json.load(sys.stdin); print("true" if d.get("isDraft") is True else ("false" if d.get("isDraft") is False else "invalid"))')"
+            if [ "$is_draft" = "false" ]; then
+              actual_assets="$(printf '%s' "$existing_json" | python3 -c 'import json, sys; d = json.load(sys.stdin); [print(a["name"]) for a in d.get("assets", [])]' | LC_ALL=C sort)"
+              expected_sorted="$(printf '%s\n' "${expected_asset_names[@]}" | LC_ALL=C sort)"
+              if [ "$actual_assets" = "$expected_sorted" ]; then
+                echo "::notice::GitHub Release ${REF_TAG} is already published with all expected assets; skipping publish."
+                {
+                  printf '### GitHub Release %s\n\n' "$REF_TAG"
+                  printf 'Already published: https://github.com/%s/releases/tag/%s\n' "$GITHUB_REPOSITORY" "$REF_TAG"
+                } >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
+              echo "::error::GitHub Release ${REF_TAG} is already published with mismatched assets (refusing to clobber)." >&2
+              printf 'Expected assets:\n%s\nActual assets:\n%s\n' "$expected_sorted" "$actual_assets" >&2
+              exit 1
+            elif [ "$is_draft" = "true" ]; then
+              echo "Deleting incomplete draft release for ${REF_TAG} before recreating..."
+              gh release delete "$REF_TAG" --yes
+            else
+              echo "::error::unexpected isDraft value for ${REF_TAG}: ${is_draft}" >&2
+              exit 1
+            fi
+          else
+            view_err="$(cat "$tmp_err")"
+            if ! printf '%s' "$view_err" | grep -qi 'release not found'; then
+              echo "::error::gh release view ${REF_TAG} failed: ${view_err}" >&2
+              exit 1
+            fi
+          fi
+
+          for p in "${asset_paths[@]}"; do
+            if [ ! -f "$p" ] || [ -L "$p" ]; then
+              echo "::error::missing or non-regular asset before release creation: $p" >&2
+              exit 1
+            fi
+          done
+
+          # Compare two stable SemVer tags (vMAJOR.MINOR.PATCH); returns 0 iff $1 < $2.
+          semver_lt() {
+            local a="${1#v}" b="${2#v}"
+            local a1 a2 a3 b1 b2 b3
+            IFS=. read -r a1 a2 a3 <<< "$a"
+            IFS=. read -r b1 b2 b3 <<< "$b"
+            if (( 10#$a1 != 10#$b1 )); then (( 10#$a1 < 10#$b1 )); return; fi
+            if (( 10#$a2 != 10#$b2 )); then (( 10#$a2 < 10#$b2 )); return; fi
+            (( 10#$a3 < 10#$b3 ))
+          }
+
+          is_prerelease=0
+          case "$REF_TAG" in
+            *-*) is_prerelease=1 ;;
+          esac
+
+          bs="\\"
+          {
+            printf "Standalone release \`%s\` for \`hermes-p2p\`.\n\n" "$REF_TAG"
+            printf '### Container image (immutable digest)\n\n'
+            printf "\`\`\`\n%s\n\`\`\`\n\n" "$PINNED_IMAGE"
+            printf '### Verify checksums (Cosign keyless / GitHub Actions OIDC)\n\n'
+            printf "\`\`\`sh\n"
+            printf 'cosign verify-blob %s\n' "$bs"
+            printf '  --bundle SHA256SUMS.sigstore.json %s\n' "$bs"
+            printf "  --certificate-oidc-issuer '%s' %s\n" "$COSIGN_ISSUER" "$bs"
+            printf "  --certificate-identity-regexp '%s' %s\n" "$COSIGN_ID_RE" "$bs"
+            printf '  SHA256SUMS &&\n'
+            printf 'sha256sum -c SHA256SUMS --ignore-missing\n'
+            printf "\`\`\`\n\n"
+            printf '### Verify container image\n\n'
+            printf "\`\`\`sh\n"
+            printf 'cosign verify %s\n' "$bs"
+            printf "  --certificate-oidc-issuer '%s' %s\n" "$COSIGN_ISSUER" "$bs"
+            printf "  --certificate-identity-regexp '%s' %s\n" "$COSIGN_ID_RE" "$bs"
+            printf "  '%s'\n" "$PINNED_IMAGE"
+            printf "\`\`\`\n"
+          } > release-notes.md
+
+          create_args=(
+            "$REF_TAG"
+            --draft
+            --verify-tag
+            --latest=false
+            --title "hermes-p2p ${REF_TAG}"
+            --notes-file release-notes.md
+          )
+          if [ "$is_prerelease" -eq 1 ]; then
+            create_args+=(--prerelease)
+          fi
+
+          # Atomic publish: create draft -> upload full consistent asset set -> resolve --latest -> publish (--draft=false).
+          gh release create "${create_args[@]}"
+          gh release upload "$REF_TAG" "${asset_paths[@]}"
+
+          # Decide --latest immediately before publishing (after uploads) to avoid downgrading a newer release.
+          make_latest="true"
+          if [ "$is_prerelease" -eq 1 ]; then
+            make_latest="false"
+          else
+            latest_json=""
+            if latest_json="$(gh release view --json tagName 2>"$tmp_err")"; then
+              latest_tag="$(printf '%s' "$latest_json" | python3 -c 'import json, sys; d = json.load(sys.stdin); print(d.get("tagName") or "")')"
+              if [ -n "$latest_tag" ] && printf '%s' "$latest_tag" | grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-.*)?$'; then
+                latest_base="${latest_tag%%-*}"
+                if semver_lt "$REF_TAG" "$latest_base"; then
+                  make_latest="false"
+                fi
+              fi
+            else
+              latest_err="$(cat "$tmp_err")"
+              if ! printf '%s' "$latest_err" | grep -qi 'release not found'; then
+                echo "::error::gh release view (latest) failed: ${latest_err}" >&2
+                exit 1
+              fi
+            fi
+          fi
+
+          edit_args=(
+            "$REF_TAG"
+            --draft=false
+            "--latest=${make_latest}"
+          )
+          if [ "$is_prerelease" -eq 1 ]; then
+            edit_args+=(--prerelease)
+          fi
+          gh release edit "${edit_args[@]}"
+
+          {
+            printf '### GitHub Release %s\n\n' "$REF_TAG"
+            printf 'Published: https://github.com/%s/releases/tag/%s\n' "$GITHUB_REPOSITORY" "$REF_TAG"
+          } >> "$GITHUB_STEP_SUMMARY"

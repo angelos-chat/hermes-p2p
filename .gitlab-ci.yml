@@ -1,0 +1,770 @@
+# GitLab CI/CD pipeline for hermes-p2p (D13, D15, D18, D19).
+# Uses ONLY $CI_PROJECT_URL, $CI_SERVER_URL, $CI_API_V4_URL, and $CI_REGISTRY_IMAGE (zero hard-coded locations).
+# Every CI image and service is pinned by multi-arch manifest list digest.
+
+stages:
+  - lint
+  - test
+  - build
+  - e2e
+  - release
+
+variables:
+  NODE_VERSION: "26.14.0"
+  SHELLCHECK_IMAGE: "koalaman/shellcheck-alpine:v0.10.0@sha256:5921d946dac740cbeec2fb1c898747b6105e585130cc7f0602eec9a10f7ddb63"
+  DEBIAN_TRIXIE_IMAGE: "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"
+  NODE_IMAGE: "node:26-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389"
+  PYTHON_IMAGE: "python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7"
+  BUSYBOX_IMAGE: "busybox:1.37-musl@sha256:f6a95d611e0a8780fabdb2aec43e31275b2720dfefa3e41b16835bfc42454478"
+  DOCKER_CLI_IMAGE: "docker:27-cli@sha256:851f91d241214e7c6db86513b270d58776379aacc5eb9c4a87e5b47115e3065c"
+  DOCKER_DIND_IMAGE: "docker:27-dind@sha256:aa3df78ecf320f5fafdce71c659f1629e96e9de0968305fe1de670e0ca9176ce"
+  BINFMT_IMAGE: "tonistiigi/binfmt:latest@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0"
+  DOCKER_TLS_CERTDIR: "/certs"
+  DOCKER_HOST: "tcp://docker:2376"
+  DOCKER_TLS_VERIFY: "1"
+  DOCKER_CERT_PATH: "/certs/client"
+  # Pinned upstream stock Hermes image digest for disposable CI e2e (D19; MUST be set via CI variable for tag releases)
+  UPSTREAM_HERMES_IMAGE_DIGEST: "nousresearch/hermes-agent@sha256:REPLACE_IN_CI_VARIABLES"
+  # Pinned upstream NousResearch/hermes-agent commit for scheduled route-drift checks (override via CI variable when updating)
+  UPSTREAM_HERMES_REF: "88e4a2e1fb2524dbbb2391eb534c16f997a3015b"
+  UPSTREAM_NATIVE_HTTP_URL: "https://raw.githubusercontent.com/NousResearch/hermes-agent/${UPSTREAM_HERMES_REF}/hermes_cli/dashboard_auth/native_http.py"
+
+lint:shellcheck:
+  stage: lint
+  image: $SHELLCHECK_IMAGE
+  script:
+    - sh -n bin/hermes-p2p install.sh scripts/release-vars.sh scripts/build-tarball.sh
+    - shellcheck bin/hermes-p2p install.sh scripts/release-vars.sh scripts/build-tarball.sh
+
+lint:ci:
+  stage: lint
+  image: $DEBIAN_TRIXIE_IMAGE
+  script:
+    - apt-get update && apt-get install -y --no-install-recommends python3 python3-yaml shellcheck
+    - /usr/bin/python3 -c 'import yaml'
+    - /usr/bin/python3 scripts/ci-check.py --file .gitlab-ci.yml --require-shellcheck
+
+lint:systemd:
+  stage: lint
+  image: $DEBIAN_TRIXIE_IMAGE
+  script:
+    - apt-get update && apt-get install -y --no-install-recommends systemd
+    - groupadd --system hermes-p2p-ipc-default
+    - useradd --system --no-create-home --shell /usr/sbin/nologin hermes-p2p-default
+    - mkdir -p /opt/hermes-p2p/current/node/bin /opt/hermes-p2p/current/src /var/lib/hermes-p2p/default /run/hermes-p2p/default /etc/hermes-p2p
+    - |
+      printf '#!/bin/sh\nexit 0\n' > /opt/hermes-p2p/current/node/bin/node
+      chmod 0755 /opt/hermes-p2p/current/node/bin/node
+    - cp src/server.mjs src/ticket-relay.mjs /opt/hermes-p2p/current/src/
+    - cp deploy/systemd/hermes-p2p@.service deploy/systemd/hermes-p2p-ticketer@.service /etc/systemd/system/
+    - systemd-analyze verify /etc/systemd/system/hermes-p2p@default.service /etc/systemd/system/hermes-p2p-ticketer@default.service
+    - grep -q 'AF_NETLINK' deploy/systemd/hermes-p2p@.service
+    - grep -q 'ReadOnlyPaths=-/run/hermes-p2p/%i' deploy/systemd/hermes-p2p@.service
+    - grep -q '^RestartPreventExitStatus=78$' deploy/systemd/hermes-p2p@.service
+    - grep -q '^UMask=0077$' deploy/systemd/hermes-p2p-ticketer@.service
+    - |
+      if grep -q '^EnvironmentFile=' deploy/systemd/hermes-p2p@.service; then
+        echo "ERROR: key-holder unit must not set EnvironmentFile=" >&2
+        exit 1
+      fi
+      if grep -q '^EnvironmentFile=' deploy/systemd/hermes-p2p-ticketer@.service; then
+        echo "ERROR: ticketer unit must not set EnvironmentFile=" >&2
+        exit 1
+      fi
+      if grep -q '^PrivateTmp=' deploy/systemd/hermes-p2p-ticketer@.service; then
+        echo "ERROR: ticketer unit must not set PrivateTmp=" >&2
+        exit 1
+      fi
+      if grep -q '^MemoryDenyWriteExecute=' deploy/systemd/hermes-p2p@.service; then
+        echo "ERROR: key-holder unit must not set MemoryDenyWriteExecute=" >&2
+        exit 1
+      fi
+
+test:node26:
+  stage: test
+  image: $NODE_IMAGE
+  script:
+    - apt-get update && apt-get install -y --no-install-recommends python3 python3-yaml xz-utils
+    - npm ci --ignore-scripts
+    - chown -R node:node .
+    - |
+      runuser -u node -- env CI=true HERMES_P2P_PYTHON_YAML=/usr/bin/python3 sh -eu <<'EOF'
+      node src/server.mjs --smoke-test
+      node --test test/
+      node test/selftest.mjs
+      node test/selftest.mjs
+      node test/selftest.mjs
+      EOF
+
+lint:node-pins:
+  stage: lint
+  image: $NODE_IMAGE
+  script:
+    - |
+      # One Node release for everything we ship: the tarball's NODE_VERSION must equal the
+      # Node inside the digest-pinned image, and the Dockerfile/tarball defaults must match CI.
+      img_node="$(node -p process.versions.node)"
+      [ "$img_node" = "$NODE_VERSION" ] || { echo "NODE_VERSION=$NODE_VERSION but NODE_IMAGE ships Node $img_node: bump both together" >&2; exit 1; }
+      grep -qxF "ARG NODE_IMAGE=$NODE_IMAGE" Dockerfile || { echo "Dockerfile ARG NODE_IMAGE differs from CI NODE_IMAGE" >&2; exit 1; }
+      grep -qxF "NODE_VERSION=\"$NODE_VERSION\"" scripts/build-tarball.sh || { echo "scripts/build-tarball.sh default NODE_VERSION differs from CI NODE_VERSION" >&2; exit 1; }
+      echo "node pins consistent: $NODE_VERSION"
+
+test:relay-matrix:
+  stage: test
+  image: $RELAY_NODE_IMAGE
+  parallel:
+    matrix:
+      - RELAY_NODE_IMAGE:
+          - "node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb"
+          - "node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f"
+          - "node:26-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389"
+  script:
+    - npm ci --ignore-scripts
+    - chown -R node:node .
+    - |
+      runuser -u node -- sh -eu <<'EOF'
+      node --check src/ticket-relay.mjs
+      node --test test/relay.test.mjs
+      EOF
+
+test:busybox:
+  stage: test
+  image: $BUSYBOX_IMAGE
+  script:
+    - sh -n bin/hermes-p2p install.sh scripts/release-vars.sh scripts/build-tarball.sh
+    - |
+      TMP_BB="$(mktemp -d /tmp/p2p-bb.XXXXXX)"
+      trap 'rm -rf "$TMP_BB"' EXIT
+      # 1. D18 placeholder guard under BusyBox sh/awk/find (clean passes; leaked token fails closed)
+      sh scripts/release-vars.sh \
+        --release-base-url "https://git.example.invalid/org/hermes-p2p/-/releases" \
+        --image "registry.example.invalid/org/hermes-p2p@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" \
+        --version "1.0.0-rc.1" \
+        --out-dir "${TMP_BB}/rendered"
+      sh scripts/release-vars.sh --check-no-placeholders "${TMP_BB}/rendered"
+      mkdir -p "${TMP_BB}/bad"
+      printf 'leaked @@IMAGE@@ token\n' > "${TMP_BB}/bad/leaked.txt"
+      if sh scripts/release-vars.sh --check-no-placeholders "${TMP_BB}/bad" >/dev/null 2>&1; then
+        echo "ERROR: BusyBox placeholder guard failed to reject leaked @@IMAGE@@" >&2
+        exit 1
+      fi
+      # 2. validate_release_tarball under BusyBox sh/awk/tar: accepts confined npm .bin symlink,
+      #    rejects escaping symlinks, symlink chains, dangling symlinks, and BusyBox hardlinks
+      awk '/^die\(\)/,/^$/' install.sh > "${TMP_BB}/val.sh"
+      awk '/^validate_release_tarball\(\)/,/^}$/' install.sh >> "${TMP_BB}/val.sh"
+      mkdir -p "${TMP_BB}/good/node_modules/.bin" "${TMP_BB}/good/node_modules/hyperdht"
+      printf 'ok\n' > "${TMP_BB}/good/node_modules/hyperdht/bin.js"
+      ln -s "../hyperdht/bin.js" "${TMP_BB}/good/node_modules/.bin/hyperdht"
+      tar -czf "${TMP_BB}/good.tar.gz" -C "${TMP_BB}/good" .
+      sh -eu -c '. "$1"; validate_release_tarball "$2"' _ "${TMP_BB}/val.sh" "${TMP_BB}/good.tar.gz"
+      mkdir -p "${TMP_BB}/evil/node_modules/.bin"
+      ln -s "../../../etc/passwd" "${TMP_BB}/evil/node_modules/.bin/evil"
+      tar -czf "${TMP_BB}/evil.tar.gz" -C "${TMP_BB}/evil" .
+      if sh -eu -c '. "$1"; validate_release_tarball "$2"' _ "${TMP_BB}/val.sh" "${TMP_BB}/evil.tar.gz" >/dev/null 2>&1; then
+        echo "ERROR: BusyBox validate_release_tarball failed to reject escaping symlink" >&2
+        exit 1
+      fi
+      mkdir -p "${TMP_BB}/chain/a/b/c"
+      ln -s "../.." "${TMP_BB}/chain/a/b/c/s"
+      ln -s "s/../../x" "${TMP_BB}/chain/a/b/c/l"
+      tar -czf "${TMP_BB}/chain.tar.gz" -C "${TMP_BB}/chain" .
+      if sh -eu -c '. "$1"; validate_release_tarball "$2"' _ "${TMP_BB}/val.sh" "${TMP_BB}/chain.tar.gz" >/dev/null 2>&1; then
+        echo "ERROR: BusyBox validate_release_tarball failed to reject escaping symlink chain" >&2
+        exit 1
+      fi
+      mkdir -p "${TMP_BB}/hardlink"
+      printf 'hello\n' > "${TMP_BB}/hardlink/a.txt"
+      ln "${TMP_BB}/hardlink/a.txt" "${TMP_BB}/hardlink/b.txt"
+      tar -czf "${TMP_BB}/hardlink.tar.gz" -C "${TMP_BB}/hardlink" .
+      if sh -eu -c '. "$1"; validate_release_tarball "$2"' _ "${TMP_BB}/val.sh" "${TMP_BB}/hardlink.tar.gz" >/dev/null 2>&1; then
+        echo "ERROR: BusyBox validate_release_tarball failed to reject BusyBox hardlink" >&2
+        exit 1
+      fi
+      mkdir -p "${TMP_BB}/dangling/node_modules/.bin"
+      ln -s "../missing/bin.js" "${TMP_BB}/dangling/node_modules/.bin/d"
+      tar -czf "${TMP_BB}/dangling.tar.gz" -C "${TMP_BB}/dangling" .
+      if sh -eu -c '. "$1"; validate_release_tarball "$2"' _ "${TMP_BB}/val.sh" "${TMP_BB}/dangling.tar.gz" >/dev/null 2>&1; then
+        echo "ERROR: BusyBox validate_release_tarball failed to reject dangling symlink" >&2
+        exit 1
+      fi
+      echo "busybox_portability=ok"
+
+check:route-drift:
+  stage: test
+  image: $PYTHON_IMAGE
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+  script:
+    - apt-get update && apt-get install -y --no-install-recommends ca-certificates curl
+    - curl --proto '=https' --tlsv1.2 -fsSL "$UPSTREAM_NATIVE_HTTP_URL" -o /tmp/native_http.py
+    - python3 scripts/check-route-drift.py --upstream-file /tmp/native_http.py
+
+build:image:
+  stage: build
+  # Docker-in-Docker needs a privileged runner: keep these on GitLab-hosted runners.
+  tags: [saas-linux-small-amd64]
+  image: $DOCKER_CLI_IMAGE
+  services:
+    - name: $DOCKER_DIND_IMAGE
+      alias: docker
+  script:
+    - docker run --privileged --rm "$BINFMT_IMAGE" --install arm64
+    - docker context create p2p-ctx && docker buildx create --use --name p2p-builder p2p-ctx
+    - |
+      docker buildx build \
+        --platform linux/amd64,linux/arm64 \
+        --build-arg "APP_VERSION=${CI_COMMIT_TAG:-$CI_COMMIT_SHORT_SHA}" \
+        --load=false \
+        .
+
+build:tarball-smoke:
+  stage: build
+  image: $NODE_IMAGE
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+/'
+  script:
+    - apt-get update && apt-get install -y --no-install-recommends ca-certificates curl gnupg xz-utils
+    - |
+      VER="${CI_COMMIT_TAG#v}"
+      sh scripts/build-tarball.sh --version "$VER" --arch amd64 --node-version "$NODE_VERSION" --out-dir dist-smoke
+      (cd dist-smoke && sha256sum "hermes-p2p-v${VER}-linux-amd64.tar.gz" > SHA256SUMS)
+  artifacts:
+    expire_in: 1 day
+    paths:
+      - dist-smoke/
+
+smoke:tarball-matrix:
+  stage: e2e
+  image: $OS_IMAGE
+  needs:
+    - job: build:tarball-smoke
+      artifacts: true
+  parallel:
+    matrix:
+      - OS_IMAGE:
+          - "debian:12-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e"
+          - "ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391"
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+/'
+  script:
+    - apt-get update && apt-get install -y --no-install-recommends libatomic1
+    - |
+      VER="${CI_COMMIT_TAG#v}"
+      TB="dist-smoke/hermes-p2p-v${VER}-linux-amd64.tar.gz"
+      (cd dist-smoke && sha256sum -c SHA256SUMS)
+      # Run install.sh's exact validate_release_tarball() under the target OS awk/tar (e.g. Debian 12 mawk)
+      awk '/^die\(\)/,/^$/' install.sh > /tmp/val-tarball.sh
+      awk '/^validate_release_tarball\(\)/,/^}$/' install.sh >> /tmp/val-tarball.sh
+      sh -eu -c '. "$1"; validate_release_tarball "$2"' _ /tmp/val-tarball.sh "$TB"
+      rm -f /tmp/val-tarball.sh
+      mkdir -p /tmp/smoke-unpack
+      tar --no-same-owner -xzf "$TB" -C /tmp/smoke-unpack
+      test -f /tmp/smoke-unpack/node/LICENSE
+      test -f /tmp/smoke-unpack/licenses/NODEJS-LICENSE
+      test -f /tmp/smoke-unpack/licenses/noise-curve-ed-ISC.txt
+      test -f /tmp/smoke-unpack/licenses/qrcodegen-MIT.txt
+      test -f /tmp/smoke-unpack/src/qrcodegen.mjs
+      test -f /tmp/smoke-unpack/src/pairing-link.mjs
+      test -f /tmp/smoke-unpack/src/qr-render.mjs
+      test -x /tmp/smoke-unpack/libexec/install.sh
+      test -x /usr/bin/flock
+      runuser -u nobody -- /tmp/smoke-unpack/node/bin/node /tmp/smoke-unpack/src/server.mjs --smoke-test
+
+e2e:docker-stock-hermes:
+  stage: e2e
+  # Docker-in-Docker needs a privileged runner: keep these on GitLab-hosted runners.
+  tags: [saas-linux-small-amd64]
+  image: $DOCKER_CLI_IMAGE
+  services:
+    - name: $DOCKER_DIND_IMAGE
+      alias: docker
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+/'
+    - if: '$UPSTREAM_HERMES_IMAGE_DIGEST =~ /@sha256:[0-9a-f]{64}$/'
+  script:
+    - |
+      # Hard gate: on tag releases (or whenever run), placeholder digests MUST fail rather than skip.
+      if ! printf '%s' "$UPSTREAM_HERMES_IMAGE_DIGEST" | grep -Eq '@sha256:[0-9a-f]{64}$'; then
+        echo "ERROR: UPSTREAM_HERMES_IMAGE_DIGEST must be pinned to a real @sha256:<64-hex> digest (got: ${UPSTREAM_HERMES_IMAGE_DIGEST})" >&2
+        exit 1
+      fi
+    - apk add --no-cache jq
+    - |
+      # The dind service writes its TLS client certs asynchronously; wait for it instead of racing it.
+      i=0
+      until [ -f /certs/client/ca.pem ] && docker info >/dev/null 2>&1; do
+        i=$((i + 1))
+        if [ "$i" -ge 60 ]; then
+          echo "ERROR: docker (dind) not ready after 120s" >&2
+          exit 1
+        fi
+        sleep 2
+      done
+    - docker build -t hermes-p2p:ci .
+    - |
+      # Build ephemeral e2e client image using test/e2e as build context so root .dockerignore never excludes pair-client.mjs
+      printf 'FROM hermes-p2p:ci\nCOPY pair-client.mjs /opt/hermes-p2p/test/e2e/pair-client.mjs\n' \
+        | docker build -t hermes-p2p:ci-e2e -f - test/e2e
+    - mkdir -p artifacts
+    - |
+      # 1. Verify pinned stock Hermes image has /usr/local/bin/node and gateway tickets protocol 1 (zero network)
+      docker run --rm --network none --entrypoint /usr/local/bin/node "$UPSTREAM_HERMES_IMAGE_DIGEST" --version
+      docker run --rm --network none --entrypoint /opt/hermes/bin/hermes "$UPSTREAM_HERMES_IMAGE_DIGEST" gateway tickets --probe --json | grep -q '"protocol":1'
+      # Ensure the digest-pinned dind image (carrying iptables) is pulled BEFORE any egress lockdown
+      docker image inspect "$DOCKER_DIND_IMAGE" >/dev/null 2>&1 || docker pull "$DOCKER_DIND_IMAGE"
+
+      # ---------- Variant A: bridge (--internal network, zero external egress) ----------
+      docker network create --internal p2p-e2e-net
+      docker volume create e2e-hermes-home
+      docker run -d --name e2e-hermes --network p2p-e2e-net -v e2e-hermes-home:/var/lib/hermes -e HERMES_HOME=/var/lib/hermes "$UPSTREAM_HERMES_IMAGE_DIGEST" gateway run
+      # Bind HyperDHT testnet using the container's REAL non-loopback IPv4 (never 0.0.0.0, which leaves empty routing tables!)
+      # Use 10 nodes (hyperdht/testnet.js default): node 0 stays ephemeral when bootstrap=[], and cross-IP holepunching's
+      # Nat analyzer requires >=3 persistent routing-table samples (_minSamples=4); size=3 only yields 2 persistent nodes.
+      docker run -d --name e2e-testnet --network p2p-e2e-net --entrypoint /usr/local/bin/node hermes-p2p:ci \
+        -e "import('node:os').then(async ({default:os})=>{const m=await import('hyperdht/testnet.js');let ip='';for(const ifs of Object.values(os.networkInterfaces())){for(const f of (ifs||[])){if(f.family==='IPv4'&&!f.internal){ip=f.address;break}}if(ip)break}if(!ip)throw new Error('no container IPv4');const t=await m.default(10,{host:ip});console.log(t.bootstrap.map(b=>b.host+':'+b.port).join(','));setInterval(()=>{},60000)})"
+      TESTNET_BOOT=""
+      i=0
+      while [ "$i" -lt 30 ]; do
+        first_line="$(docker logs e2e-testnet 2>/dev/null | head -n 1 || true)"
+        if printf '%s' "$first_line" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+:[0-9]+'; then
+          TESTNET_BOOT="$first_line"
+          break
+        fi
+        sleep 1
+        i=$((i + 1))
+      done
+      if [ -z "$TESTNET_BOOT" ] || printf '%s' "$TESTNET_BOOT" | grep -q '^0\.0\.0\.0:'; then
+        echo "ERROR: e2e-testnet failed to emit routable container IPv4 bootstrap (got: ${TESTNET_BOOT})" >&2
+        exit 1
+      fi
+      # Install Docker stack via install.sh, wait for tickets:ok + dht:ok + announced:true, check doctor JSON
+      sh install.sh --mode docker --instance e2e --container e2e-hermes --image hermes-p2p:ci --bootstrap "$TESTNET_BOOT" --yes
+      i=0
+      while [ "$i" -lt 45 ]; do
+        ST="$(hermes-p2p --instance e2e status --json || true)"
+        if printf '%s' "$ST" | jq -e '.status_fresh == true and .sidecar.dht == "ok" and .sidecar.announced == true and .sidecar.tickets == "ok"' >/dev/null 2>&1; then
+          break
+        fi
+        sleep 1
+        i=$((i + 1))
+      done
+      hermes-p2p --instance e2e status --json | tee artifacts/status-e2e.json \
+        | jq -e '.status_fresh == true and .sidecar.dht == "ok" and .sidecar.announced == true and .sidecar.tickets == "ok"'
+      hermes-p2p --instance e2e doctor --json --no-net | tee artifacts/doctor-e2e.json \
+        | jq -e '.ok == true and any(.checks[]; .id == "p2p.state.isolation" and .status == "OK")'
+      # Mint invite, wait for pending_invites[0].listening == true, then run pair-client.mjs (REST 200 + real WS round trip)
+      INV_CODE="$(hermes-p2p --instance e2e invite --label e2e-device --ttl 5m)"
+      i=0
+      while [ "$i" -lt 30 ]; do
+        ST="$(hermes-p2p --instance e2e status --json || true)"
+        if printf '%s' "$ST" | jq -e '(.pending_invites | length) > 0 and .pending_invites[0].listening == true' >/dev/null 2>&1; then
+          break
+        fi
+        sleep 1
+        i=$((i + 1))
+      done
+      hermes-p2p --instance e2e status --json | jq -e '(.pending_invites | length) > 0 and .pending_invites[0].listening == true'
+      CLIENT_SEED_HEX="$(docker run --rm --network none --entrypoint /usr/local/bin/node hermes-p2p:ci -e 'import("node:crypto").then(c=>console.log(c.randomBytes(32).toString("hex")))')"
+      docker run --rm --network p2p-e2e-net \
+        -e INV_CODE="$INV_CODE" \
+        -e TESTNET_BOOT="$TESTNET_BOOT" \
+        -e CLIENT_SEED_HEX="$CLIENT_SEED_HEX" \
+        --entrypoint /usr/local/bin/node \
+        hermes-p2p:ci-e2e /opt/hermes-p2p/test/e2e/pair-client.mjs --mode pair \
+        | jq -e '.ok == true and .rest_status == 200 and .ws_status == 101 and .ws_roundtrip == true'
+      # Real Docker PID-1 backup & restore round-trip (proves status.json pid:1 works end-to-end)
+      hermes-p2p --instance e2e backup /tmp/e2e-backup.tar --json | jq -e '.classification == "OWNER-EQUIVALENT-SECRET"'
+      hermes-p2p --instance e2e restore /tmp/e2e-backup.tar --force --json | jq -e '.public_key | length == 64'
+      rm -f /tmp/e2e-backup.tar
+      # Recreate Hermes container -> assert doctor fails -> reconcile -> wait for FRESH status.json -> verify reconnect
+      OLD_ID="$(docker inspect --format '{{.Id}}' e2e-hermes)"
+      PREV_TS="$(hermes-p2p --instance e2e status --json | jq -r '.sidecar.ts // ""')"
+      docker rm -f e2e-hermes
+      docker run -d --name e2e-hermes --network p2p-e2e-net -v e2e-hermes-home:/var/lib/hermes -e HERMES_HOME=/var/lib/hermes "$UPSTREAM_HERMES_IMAGE_DIGEST" gateway run
+      NEW_ID="$(docker inspect --format '{{.Id}}' e2e-hermes)"
+      if hermes-p2p --instance e2e doctor --no-net; then
+        echo "ERROR: doctor unexpectedly passed before reconcile after Hermes container recreation" >&2
+        exit 1
+      fi
+      hermes-p2p --instance e2e reconcile
+      i=0
+      while [ "$i" -lt 45 ]; do
+        ST="$(hermes-p2p --instance e2e status --json || true)"
+        if printf '%s' "$ST" | jq -e --arg prev "$PREV_TS" '.status_fresh == true and (.sidecar.ts // "") > $prev and .sidecar.dht == "ok" and .sidecar.announced == true and .sidecar.tickets == "ok"' >/dev/null 2>&1; then
+          break
+        fi
+        sleep 1
+        i=$((i + 1))
+      done
+      hermes-p2p --instance e2e status --json \
+        | jq -e --arg prev "$PREV_TS" '.status_fresh == true and (.sidecar.ts // "") > $prev and .sidecar.dht == "ok" and .sidecar.announced == true and .sidecar.tickets == "ok"'
+      hermes-p2p --instance e2e doctor --json --no-net | jq -e '.ok == true'
+      SERVER_PUB="$(hermes-p2p --instance e2e key)"
+      docker run --rm --network p2p-e2e-net \
+        -e SERVER_PUB="$SERVER_PUB" \
+        -e TESTNET_BOOT="$TESTNET_BOOT" \
+        -e CLIENT_SEED_HEX="$CLIENT_SEED_HEX" \
+        --entrypoint /usr/local/bin/node \
+        hermes-p2p:ci-e2e /opt/hermes-p2p/test/e2e/pair-client.mjs --mode reconnect \
+        | jq -e '.ok == true and .rest_status == 200 and .ws_status == 101 and .ws_roundtrip == true'
+      hermes-p2p --instance e2e uninstall --purge-state --confirm-instance e2e
+      docker rm -f e2e-hermes e2e-testnet
+
+      # ---------- Variant B: host-network e2e with iptables/ip6tables OUTPUT egress drop (D19) ----------
+      # Install fail-closed egress firewall in the privileged dind netns BEFORE starting host-net stock Hermes:
+      # build a dedicated P2P_EGRESS_LOCK chain with ACCEPT rules first (loopback, Docker bridges, established
+      # replies from local dockerd API ports 2376/2375) and DROP last, then jump atomically from OUTPUT rule 1.
+      # Apply to BOTH iptables and ip6tables (failing closed if ip6tables is unavailable or fails while IPv6 is enabled).
+      docker run --rm --network host --cap-add NET_ADMIN --entrypoint sh "$DOCKER_DIND_IMAGE" -eu -c '
+        install_and_verify_chain() {
+          _tool="$1"
+          "$_tool" -N P2P_EGRESS_LOCK 2>/dev/null || "$_tool" -F P2P_EGRESS_LOCK
+          "$_tool" -A P2P_EGRESS_LOCK -o lo -j ACCEPT
+          "$_tool" -A P2P_EGRESS_LOCK -o docker0 -j ACCEPT
+          "$_tool" -A P2P_EGRESS_LOCK -o br-+ -j ACCEPT
+          "$_tool" -A P2P_EGRESS_LOCK -p tcp --sport 2376 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+          "$_tool" -A P2P_EGRESS_LOCK -p tcp --sport 2375 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+          "$_tool" -A P2P_EGRESS_LOCK -j DROP
+          "$_tool" -C OUTPUT -j P2P_EGRESS_LOCK 2>/dev/null || "$_tool" -I OUTPUT 1 -j P2P_EGRESS_LOCK
+
+          _out_first="$("$_tool" -S OUTPUT | awk '\''$1 == "-A" && $2 == "OUTPUT" { print; exit }'\'')"
+          if [ "$_out_first" != "-A OUTPUT -j P2P_EGRESS_LOCK" ]; then
+            echo "ERROR: ${_tool} OUTPUT rule 1 is not P2P_EGRESS_LOCK (got: ${_out_first})" >&2
+            exit 1
+          fi
+          _chain_rules="$("$_tool" -S P2P_EGRESS_LOCK | awk '\''$1 == "-A" && $2 == "P2P_EGRESS_LOCK"'\'')"
+          printf "%s\n" "$_chain_rules" | awk '\''
+            $0 == "-A P2P_EGRESS_LOCK -o lo -j ACCEPT" { saw_lo = NR }
+            $0 == "-A P2P_EGRESS_LOCK -o docker0 -j ACCEPT" { saw_docker0 = NR }
+            $0 == "-A P2P_EGRESS_LOCK -o br-+ -j ACCEPT" { saw_br = NR }
+            $0 == "-A P2P_EGRESS_LOCK -j DROP" { drop_nr = NR; drops++ }
+            /-j ACCEPT$/ { if (drop_nr > 0) bad_order = 1; accepts++ }
+            END {
+              if (bad_order || drops != 1 || drop_nr != NR || accepts < 5 || !saw_lo || !saw_docker0 || !saw_br || saw_lo >= drop_nr || saw_docker0 >= drop_nr || saw_br >= drop_nr) {
+                exit 1
+              }
+            }
+          '\'' || {
+            echo "ERROR: ${_tool} P2P_EGRESS_LOCK rule order invalid (ACCEPT rules must precede final DROP)" >&2
+            exit 1
+          }
+        }
+
+        install_and_verify_chain iptables
+
+        # Fail closed: whenever the kernel has an IPv6 stack at all, the IPv6 lock is mandatory.
+        # (Per-interface disable_ipv6 and the zero-size /proc/net/if_inet6 cannot prove IPv6 is off.)
+        if [ -d /proc/sys/net/ipv6 ]; then
+          if ! command -v ip6tables >/dev/null 2>&1; then
+            echo "ERROR: kernel has IPv6 but ip6tables is unavailable; refusing to run without an IPv6 egress lock" >&2
+            exit 1
+          fi
+          install_and_verify_chain ip6tables
+        fi
+      '
+      # Verify the egress drop with fast-failing TCP + UDP probes to RFC 5737 / RFC 3849 TEST-NET addresses
+      # (192.0.2.1 and 2001:db8::1) — never touching any public host or real DHT bootstrap IP.
+      if docker run --rm --network host --entrypoint /usr/local/bin/node hermes-p2p:ci -e 'import("node:net").then(({default:net})=>{const s=net.connect({host:"192.0.2.1",port:49737,family:4});const t=setTimeout(()=>{s.destroy();process.exit(1)},1500);s.on("connect",()=>{clearTimeout(t);s.destroy();process.exit(0)});s.on("error",()=>{clearTimeout(t);process.exit(1)})})'; then
+        echo "ERROR: host-network egress drop verification failed (outbound IPv4 TCP 192.0.2.1:49737 succeeded)" >&2
+        exit 1
+      fi
+      if docker run --rm --network host --entrypoint /usr/local/bin/node hermes-p2p:ci /opt/hermes-p2p/src/probe.mjs --bootstrap 192.0.2.1:49737 --timeout 1500 >/dev/null 2>&1; then
+        echo "ERROR: host-network egress drop verification failed (outbound IPv4 UDP 192.0.2.1:49737 succeeded)" >&2
+        exit 1
+      fi
+      if docker run --rm --network host --entrypoint /usr/local/bin/node hermes-p2p:ci -e 'import("node:net").then(({default:net})=>{const s=net.connect({host:"2001:db8::1",port:49737,family:6});const t=setTimeout(()=>{s.destroy();process.exit(1)},1500);s.on("connect",()=>{clearTimeout(t);s.destroy();process.exit(0)});s.on("error",()=>{clearTimeout(t);process.exit(1)})})'; then
+        echo "ERROR: host-network egress drop verification failed (outbound IPv6 TCP [2001:db8::1]:49737 succeeded)" >&2
+        exit 1
+      fi
+      if docker run --rm --network host --entrypoint /usr/local/bin/node hermes-p2p:ci -e 'import("node:dgram").then(({default:dgram})=>{const s=dgram.createSocket("udp6");const t=setTimeout(()=>{s.close();process.exit(1)},1000);s.on("message",()=>{clearTimeout(t);s.close();process.exit(0)});s.on("error",()=>{clearTimeout(t);s.close();process.exit(1)});s.send(Buffer.from([0]),49737,"2001:db8::1",(err)=>{if(err){clearTimeout(t);s.close();process.exit(1)}})})'; then
+        echo "ERROR: host-network egress drop verification failed (outbound IPv6 UDP [2001:db8::1]:49737 succeeded)" >&2
+        exit 1
+      fi
+      docker volume create e2e-hermes-host-home
+      docker run -d --name e2e-hermes-host --network host -v e2e-hermes-host-home:/var/lib/hermes -e HERMES_HOME=/var/lib/hermes "$UPSTREAM_HERMES_IMAGE_DIGEST" gateway run
+      docker run -d --name e2e-testnet-host --network host --entrypoint /usr/local/bin/node hermes-p2p:ci \
+        -e "import('hyperdht/testnet.js').then(async m=>{const t=await m.default(10,{host:'127.0.0.1'});console.log(t.bootstrap.map(b=>b.host+':'+b.port).join(','));setInterval(()=>{},60000)})"
+      HOST_TESTNET_BOOT=""
+      i=0
+      while [ "$i" -lt 30 ]; do
+        first_line="$(docker logs e2e-testnet-host 2>/dev/null | head -n 1 || true)"
+        if printf '%s' "$first_line" | grep -Eq '^127\.0\.0\.1:[0-9]+'; then
+          HOST_TESTNET_BOOT="$first_line"
+          break
+        fi
+        sleep 1
+        i=$((i + 1))
+      done
+      if [ -z "$HOST_TESTNET_BOOT" ]; then
+        echo "ERROR: e2e-testnet-host failed to emit loopback bootstrap" >&2
+        exit 1
+      fi
+      sh install.sh --mode docker --instance e2e-host --container e2e-hermes-host --image hermes-p2p:ci --bootstrap "$HOST_TESTNET_BOOT" --yes
+      grep -q 'network_mode: "host"' /opt/hermes-p2p/docker/e2e-host/docker-compose.yml
+      i=0
+      while [ "$i" -lt 45 ]; do
+        ST="$(hermes-p2p --instance e2e-host status --json || true)"
+        if printf '%s' "$ST" | jq -e '.status_fresh == true and .sidecar.dht == "ok" and .sidecar.announced == true and .sidecar.tickets == "ok"' >/dev/null 2>&1; then
+          break
+        fi
+        sleep 1
+        i=$((i + 1))
+      done
+      hermes-p2p --instance e2e-host status --json | tee artifacts/status-e2e-host.json \
+        | jq -e '.status_fresh == true and .sidecar.dht == "ok" and .sidecar.announced == true and .sidecar.tickets == "ok"'
+      hermes-p2p --instance e2e-host doctor --json --no-net | tee artifacts/doctor-e2e-host.json \
+        | jq -e '.ok == true and any(.checks[]; .id == "p2p.state.isolation" and .status == "OK")'
+      HOST_INV="$(hermes-p2p --instance e2e-host invite --label e2e-host-device --ttl 5m)"
+      i=0
+      while [ "$i" -lt 30 ]; do
+        ST="$(hermes-p2p --instance e2e-host status --json || true)"
+        if printf '%s' "$ST" | jq -e '(.pending_invites | length) > 0 and .pending_invites[0].listening == true' >/dev/null 2>&1; then
+          break
+        fi
+        sleep 1
+        i=$((i + 1))
+      done
+      hermes-p2p --instance e2e-host status --json | jq -e '(.pending_invites | length) > 0 and .pending_invites[0].listening == true'
+      HOST_CLIENT_SEED="$(docker run --rm --network none --entrypoint /usr/local/bin/node hermes-p2p:ci -e 'import("node:crypto").then(c=>console.log(c.randomBytes(32).toString("hex")))')"
+      docker run --rm --network host \
+        -e INV_CODE="$HOST_INV" \
+        -e TESTNET_BOOT="$HOST_TESTNET_BOOT" \
+        -e CLIENT_SEED_HEX="$HOST_CLIENT_SEED" \
+        --entrypoint /usr/local/bin/node \
+        hermes-p2p:ci-e2e /opt/hermes-p2p/test/e2e/pair-client.mjs --mode pair \
+        | jq -e '.ok == true and .rest_status == 200 and .ws_status == 101 and .ws_roundtrip == true'
+      # Host-network Hermes recreation + reconcile + fresh status.json + reconnect
+      HOST_OLD_ID="$(docker inspect --format '{{.Id}}' e2e-hermes-host)"
+      PREV_HOST_TS="$(hermes-p2p --instance e2e-host status --json | jq -r '.sidecar.ts // ""')"
+      docker rm -f e2e-hermes-host
+      docker run -d --name e2e-hermes-host --network host -v e2e-hermes-host-home:/var/lib/hermes -e HERMES_HOME=/var/lib/hermes "$UPSTREAM_HERMES_IMAGE_DIGEST" gateway run
+      HOST_NEW_ID="$(docker inspect --format '{{.Id}}' e2e-hermes-host)"
+      hermes-p2p --instance e2e-host reconcile
+      i=0
+      while [ "$i" -lt 45 ]; do
+        ST="$(hermes-p2p --instance e2e-host status --json || true)"
+        if printf '%s' "$ST" | jq -e --arg prev "$PREV_HOST_TS" '.status_fresh == true and (.sidecar.ts // "") > $prev and .sidecar.dht == "ok" and .sidecar.announced == true and .sidecar.tickets == "ok"' >/dev/null 2>&1; then
+          break
+        fi
+        sleep 1
+        i=$((i + 1))
+      done
+      hermes-p2p --instance e2e-host status --json \
+        | jq -e --arg prev "$PREV_HOST_TS" '.status_fresh == true and (.sidecar.ts // "") > $prev and .sidecar.dht == "ok" and .sidecar.announced == true and .sidecar.tickets == "ok"'
+      HOST_SRV_PUB="$(hermes-p2p --instance e2e-host key)"
+      docker run --rm --network host \
+        -e SERVER_PUB="$HOST_SRV_PUB" \
+        -e TESTNET_BOOT="$HOST_TESTNET_BOOT" \
+        -e CLIENT_SEED_HEX="$HOST_CLIENT_SEED" \
+        --entrypoint /usr/local/bin/node \
+        hermes-p2p:ci-e2e /opt/hermes-p2p/test/e2e/pair-client.mjs --mode reconnect \
+        | jq -e '.ok == true and .rest_status == 200 and .ws_status == 101 and .ws_roundtrip == true'
+      printf 'bridge_old_id=%s\nbridge_new_id=%s\nbridge_reconciled=true\nhost_old_id=%s\nhost_new_id=%s\nhost_reconciled=true\nhost_egress_drop_verified=true\nws_frame_roundtrip=true\nbackup_restore_pid1=true\n' \
+        "$OLD_ID" "$NEW_ID" "$HOST_OLD_ID" "$HOST_NEW_ID" > artifacts/docker-facts.txt
+  after_script:
+    - |
+      if [ "${CI_JOB_STATUS:-failed}" != "success" ]; then
+        mkdir -p artifacts
+        docker ps -a > artifacts/docker-ps.txt 2>&1 || true
+        dump_ctr_logs() {
+          _cid="$1"
+          _out="$2"
+          if [ -n "$_cid" ] && docker inspect "$_cid" >/dev/null 2>&1; then
+            docker logs "$_cid" > "$_out" 2>&1 || true
+          fi
+        }
+        dump_instance_diag() {
+          _inst="$1"
+          _hermes_ctr="$2"
+          _testnet_ctr="$3"
+          _p2p_cid="$(docker ps -aq --filter "label=com.hermes-p2p.instance=${_inst}" --filter "label=com.hermes-p2p.role=keyholder" 2>/dev/null | head -n 1 || true)"
+          _tick_cid="$(docker ps -aq --filter "label=com.hermes-p2p.instance=${_inst}" --filter "label=com.hermes-p2p.role=ticketer" 2>/dev/null | head -n 1 || true)"
+          dump_ctr_logs "$_p2p_cid" "artifacts/logs-${_inst}-p2p.log"
+          dump_ctr_logs "$_tick_cid" "artifacts/logs-${_inst}-ticketer.log"
+          dump_ctr_logs "$_testnet_ctr" "artifacts/logs-${_inst}-testnet.log"
+          dump_ctr_logs "$_hermes_ctr" "artifacts/logs-${_inst}-hermes.log"
+          if [ -x /usr/local/bin/hermes-p2p ] && [ -d "/opt/hermes-p2p/docker/${_inst}" ]; then
+            /usr/local/bin/hermes-p2p --instance "$_inst" status --json > "artifacts/status-${_inst}-failure.json" 2>&1 || true
+          fi
+        }
+        dump_instance_diag e2e e2e-hermes e2e-testnet
+        dump_instance_diag e2e-host e2e-hermes-host e2e-testnet-host
+      fi
+  artifacts:
+    when: always
+    paths:
+      - artifacts/
+
+# GitLab-internal release flow:
+#   - Asset layout: ${CI_PROJECT_URL}/-/releases/v<VER>/downloads/<file> (rendered into install.sh).
+#   - Keyless Cosign verification: --certificate-oidc-issuer "$CI_SERVER_URL"
+#     --certificate-identity-regexp "^${CI_PROJECT_URL}//\.gitlab-ci\.yml@refs/tags/v.*$"
+release:prepare:
+  stage: release
+  # Docker-in-Docker needs a privileged runner: keep these on GitLab-hosted runners.
+  tags: [saas-linux-small-amd64]
+  image: $DOCKER_CLI_IMAGE
+  services:
+    - name: $DOCKER_DIND_IMAGE
+      alias: docker
+  needs:
+    - job: lint:shellcheck
+    - job: lint:ci
+    - job: lint:systemd
+    - job: test:node26
+    - job: test:relay-matrix
+    - job: test:busybox
+    - job: build:image
+    - job: e2e:docker-stock-hermes
+    - job: smoke:tarball-matrix
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+/'
+  script:
+    - apk add --no-cache jq
+    - |
+      VER="${CI_COMMIT_TAG#v}"
+      RELEASE_BASE="${CI_PROJECT_URL}/-/releases"
+      COSIGN_ISSUER="${CI_SERVER_URL}"
+      COSIGN_ID_RE="^${CI_PROJECT_URL}//\\.gitlab-ci\\.yml@refs/tags/v.*$"
+      # D18 guard BEFORE any registry push (dry-run substitution + full placeholder scan)
+      sh scripts/release-vars.sh \
+        --release-base-url "$RELEASE_BASE" \
+        --image "${CI_REGISTRY_IMAGE}@sha256:0000000000000000000000000000000000000000000000000000000000000000" \
+        --version "$VER" \
+        --cosign-oidc-issuer "$COSIGN_ISSUER" \
+        --cosign-identity-regexp "$COSIGN_ID_RE" \
+        --out-dir /tmp/d18-precheck
+      sh scripts/release-vars.sh --check-no-placeholders /tmp/d18-precheck
+      rm -rf /tmp/d18-precheck
+      # Register QEMU binfmt for multi-arch arm64 buildx --smoke-test
+      docker run --privileged --rm "$BINFMT_IMAGE" --install arm64
+      # Push multi-arch image ONLY by immutable digest first (NO public tags moved yet!)
+      printf '%s\n' "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+      docker context create release-ctx && docker buildx create --use --name release-builder release-ctx
+      docker buildx build \
+        --platform linux/amd64,linux/arm64 \
+        --build-arg "APP_VERSION=${VER}" \
+        --output "type=image,name=${CI_REGISTRY_IMAGE},push-by-digest=true,name-canonical=true,push=true" \
+        --metadata-file image-meta.json \
+        .
+      IMAGE_DIGEST="$(jq -r '."containerimage.digest" // empty' image-meta.json)"
+      if ! printf '%s' "$IMAGE_DIGEST" | grep -Eq '^sha256:[0-9a-f]{64}$'; then
+        echo "ERROR: invalid containerimage.digest: ${IMAGE_DIGEST}" >&2
+        exit 1
+      fi
+      PINNED_IMAGE="${CI_REGISTRY_IMAGE}@${IMAGE_DIGEST}"
+      # Render final release artifacts with the immutable digest + D18 placeholder guard
+      sh scripts/release-vars.sh \
+        --release-base-url "$RELEASE_BASE" \
+        --image "$PINNED_IMAGE" \
+        --version "$VER" \
+        --cosign-oidc-issuer "$COSIGN_ISSUER" \
+        --cosign-identity-regexp "$COSIGN_ID_RE" \
+        --out-dir dist/rendered
+      sh scripts/release-vars.sh --check-no-placeholders dist/rendered
+      printf 'VER=%s\nIMAGE_DIGEST=%s\nPINNED_IMAGE=%s\nRELEASE_BASE=%s\n' "$VER" "$IMAGE_DIGEST" "$PINNED_IMAGE" "$RELEASE_BASE" > dist/release-meta.env
+  artifacts:
+    expire_in: 1 day
+    paths:
+      - dist/rendered/
+      - dist/release-meta.env
+
+release:tarballs:
+  stage: release
+  image: $NODE_IMAGE
+  needs:
+    - job: release:prepare
+      artifacts: true
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+/'
+  script:
+    - apt-get update && apt-get install -y --no-install-recommends ca-certificates curl gnupg xz-utils
+    - |
+      # shellcheck disable=SC1091
+      . dist/release-meta.env
+      # Build per-arch glibc VPS tarballs bundling the rendered libexec/install.sh + GPG-verified Node
+      sh scripts/build-tarball.sh --version "$VER" --arch amd64 --node-version "$NODE_VERSION" --install-sh dist/rendered/install.sh --out-dir dist
+      sh scripts/build-tarball.sh --version "$VER" --arch arm64 --node-version "$NODE_VERSION" --install-sh dist/rendered/install.sh --out-dir dist
+      cp dist/rendered/install.sh dist/install.sh
+      cp dist/rendered/deploy/docker/compose.p2p.yml dist/compose.p2p.yml
+      cp README.md dist/README.md
+      cp THIRD_PARTY_NOTICES dist/THIRD_PARTY_NOTICES
+      # D18 placeholder guard over the ENTIRE dist/ tree (install.sh, compose, README, notices)
+      sh scripts/release-vars.sh --check-no-placeholders dist
+      (cd dist && sha256sum "hermes-p2p-v${VER}-linux-amd64.tar.gz" "hermes-p2p-v${VER}-linux-arm64.tar.gz" install.sh compose.p2p.yml THIRD_PARTY_NOTICES > SHA256SUMS)
+  artifacts:
+    paths:
+      - dist/
+
+release:publish:
+  stage: release
+  # Docker-in-Docker needs a privileged runner: keep these on GitLab-hosted runners.
+  tags: [saas-linux-small-amd64]
+  image: $DOCKER_CLI_IMAGE
+  services:
+    - name: $DOCKER_DIND_IMAGE
+      alias: docker
+  needs:
+    - job: release:prepare
+      artifacts: true
+    - job: release:tarballs
+      artifacts: true
+  id_tokens:
+    SIGSTORE_ID_TOKEN:
+      aud: sigstore
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+/'
+  script:
+    - apk add --no-cache curl cosign jq
+    - |
+      # shellcheck disable=SC1091
+      . dist/release-meta.env
+      # Final D18 guard + checksum verification BEFORE moving any public tag or publishing assets
+      sh scripts/release-vars.sh --check-no-placeholders dist
+      (cd dist && sha256sum -c SHA256SUMS)
+      # Keyless Cosign signing via GitLab OIDC (D15)
+      printf '%s\n' "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+      cosign sign --yes "$PINNED_IMAGE"
+      cosign sign-blob --yes --bundle dist/SHA256SUMS.sigstore.json dist/SHA256SUMS
+      # Move public tags onto the verified, signed immutable digest ONLY AFTER all guards pass
+      EXTRA_TAGS=""
+      case "$VER" in
+        *-*) ;;
+        *)
+          MAJOR="${VER%%.*}"
+          MINOR="${VER%.*}"
+          EXTRA_TAGS="-t ${CI_REGISTRY_IMAGE}:${MINOR} -t ${CI_REGISTRY_IMAGE}:${MAJOR}"
+          ;;
+      esac
+      # shellcheck disable=SC2086
+      docker buildx imagetools create -t "${CI_REGISTRY_IMAGE}:${VER}" $EXTRA_TAGS "$PINNED_IMAGE"
+      # Upload every release asset to GitLab Generic Package Registry and bind permanent /downloads/<asset> links
+      PKG_BASE="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/hermes-p2p/${VER}"
+      ASSETS="hermes-p2p-v${VER}-linux-amd64.tar.gz hermes-p2p-v${VER}-linux-arm64.tar.gz install.sh compose.p2p.yml THIRD_PARTY_NOTICES SHA256SUMS SHA256SUMS.sigstore.json"
+      LINKS_JSON="[]"
+      for asset in $ASSETS; do
+        curl --proto '=https' --tlsv1.2 -fsSL \
+          --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
+          --upload-file "dist/${asset}" \
+          "${PKG_BASE}/${asset}" >/dev/null
+        LINKS_JSON="$(printf '%s' "$LINKS_JSON" | jq \
+          --arg name "$asset" \
+          --arg url "${PKG_BASE}/${asset}" \
+          --arg fp "/${asset}" \
+          '. + [{name: $name, url: $url, filepath: $fp, link_type: "package"}]')"
+      done
+      PAYLOAD="$(jq -n \
+        --arg name "hermes-p2p ${CI_COMMIT_TAG}" \
+        --arg tag "$CI_COMMIT_TAG" \
+        --arg desc "Standalone release ${CI_COMMIT_TAG} (container digest: \`${PINNED_IMAGE}\`)." \
+        --argjson links "$LINKS_JSON" \
+        '{name: $name, tag_name: $tag, description: $desc, assets: {links: $links}}')"
+      curl --proto '=https' --tlsv1.2 -fsSL \
+        --request POST \
+        --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
+        --header "Content-Type: application/json" \
+        --data "$PAYLOAD" \
+        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/releases" >/dev/null
+  artifacts:
+    paths:
+      - dist/

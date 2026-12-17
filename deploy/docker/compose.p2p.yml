@@ -1,0 +1,177 @@
+# Standalone Docker Compose stack for hermes-p2p (D7, D8, D9).
+#
+# IMPORTANT: Always run this as its OWN Compose project (never merged into your
+# Hermes Compose project) so `docker compose down` can never affect Hermes.
+#
+# Required environment variables (put in a local .env next to this file):
+#   HERMES_P2P_INSTANCE=default
+#   HERMES_IMAGE_DIGEST=nousresearch/hermes-agent@sha256:<pinned-digest>
+#   HERMES_HOME=/path/inside/hermes/container
+#   HERMES_HOME_MOUNT=<docker-volume-name-or-host-bind-path>
+#   HERMES_P2P_NETWORK_MODE=container:<64-hex-hermes-container-id>   # or: host
+#   HERMES_P2P_UID=10000
+#   HERMES_P2P_GID=10000
+# Optional:
+#   HERMES_P2P_TICKETER_NETWORK=none   # escape hatch: container:<id> if profile secrets need network
+#   HERMES_P2P_BOOTSTRAP=              # empty = default HyperDHT public bootstrap nodes
+#   P2P_FORWARD=                       # empty/on = default ON; set off to disable localhost dev-server forwarding
+#   P2P_FORWARD_PORTS=                 # empty = default dev-server allowlist; comma-separated ports/ranges
+#
+# Note: If your Hermes container is recreated, its 64-hex container ID changes
+# and the key holder's network namespace dies. Update HERMES_P2P_NETWORK_MODE
+# (or run `hermes-p2p reconcile`) to re-pin the new container ID.
+
+name: hermes-p2p-${HERMES_P2P_INSTANCE:-default}
+
+services:
+  hermes-p2p-init:
+    image: @@IMAGE@@
+    restart: "no"
+    user: "0:0"
+    network_mode: none
+    read_only: true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - FOWNER
+      - DAC_OVERRIDE
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=8m
+    environment:
+      PATH: /usr/local/bin:/usr/bin:/bin
+      HOME: /tmp
+      NODE_PATH: ""
+      HERMES_P2P_STATE: /p2p-state
+      HERMES_P2P_IPC_DIR: /run/hermes-p2p
+      HERMES_P2P_RELAY_DIR: /relay
+      HERMES_P2P_UID: "${HERMES_P2P_UID:-10000}"
+      HERMES_P2P_GID: "${HERMES_P2P_GID:-10000}"
+    entrypoint: ["/usr/local/bin/node", "/opt/hermes-p2p/src/init-docker.mjs"]
+    volumes:
+      - type: volume
+        source: p2p_state
+        target: /p2p-state
+        volume:
+          nocopy: true
+      - type: volume
+        source: p2p_ipc
+        target: /run/hermes-p2p
+        volume:
+          nocopy: true
+      - type: volume
+        source: p2p_relay
+        target: /relay
+        volume:
+          nocopy: true
+    labels:
+      com.hermes-p2p.managed: "true"
+      com.hermes-p2p.instance: "${HERMES_P2P_INSTANCE:-default}"
+      com.hermes-p2p.role: "init"
+
+  hermes-p2p-ticketer:
+    image: "${HERMES_IMAGE_DIGEST:?set HERMES_IMAGE_DIGEST to the pinned Hermes image digest}"
+    restart: unless-stopped
+    depends_on:
+      hermes-p2p-init:
+        condition: service_completed_successfully
+    user: "${HERMES_P2P_UID:-10000}:${HERMES_P2P_GID:-10000}"
+    network_mode: "${HERMES_P2P_TICKETER_NETWORK:-none}"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=8m
+    environment:
+      PATH: /opt/hermes/bin:/opt/hermes/.venv/bin:/usr/local/bin:/usr/bin:/bin
+      HOME: "${HERMES_HOME:?set HERMES_HOME to the Hermes home path inside the container}"
+      HERMES_HOME: "${HERMES_HOME:?set HERMES_HOME to the Hermes home path inside the container}"
+      HERMES_P2P_TICKET_SOCK: /run/hermes-p2p/tickets.sock
+    entrypoint:
+      - /usr/local/bin/node
+      - /opt/hermes-p2p-relay/ticket-relay.mjs
+      - --socket
+      - /run/hermes-p2p/tickets.sock
+      - --socket-mode
+      - "0600"
+      - --hermes-bin
+      - /opt/hermes/bin/hermes
+    volumes:
+      - "${HERMES_HOME_MOUNT:?set HERMES_HOME_MOUNT to the Hermes home volume or bind path}:${HERMES_HOME:?set HERMES_HOME}"
+      - type: volume
+        source: p2p_relay
+        target: /opt/hermes-p2p-relay
+        read_only: true
+        volume:
+          nocopy: true
+      - type: volume
+        source: p2p_ipc
+        target: /run/hermes-p2p
+        volume:
+          nocopy: true
+    labels:
+      com.hermes-p2p.managed: "true"
+      com.hermes-p2p.instance: "${HERMES_P2P_INSTANCE:-default}"
+      com.hermes-p2p.role: "ticketer"
+
+  hermes-p2p:
+    image: @@IMAGE@@
+    restart: unless-stopped
+    depends_on:
+      hermes-p2p-init:
+        condition: service_completed_successfully
+    user: "${HERMES_P2P_UID:-10000}:${HERMES_P2P_GID:-10000}"
+    network_mode: "${HERMES_P2P_NETWORK_MODE:?set container:<64-hex-id> or host}"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    environment:
+      PATH: /usr/local/bin:/usr/bin:/bin
+      HOME: /tmp
+      NODE_PATH: ""
+      HERMES_P2P_CONTAINER: "1"
+      HERMES_P2P_STATE: /p2p-state
+      HERMES_P2P_TICKET_SOCK: /run/hermes-p2p/tickets.sock
+      HERMES_P2P_BOOTSTRAP: "${HERMES_P2P_BOOTSTRAP:-}"
+      P2P_FORWARD: "${P2P_FORWARD:-}"
+      P2P_FORWARD_PORTS: "${P2P_FORWARD_PORTS:-}"
+    entrypoint:
+      - /usr/local/bin/node
+      - /opt/hermes-p2p/src/server.mjs
+      - --state
+      - /p2p-state
+    volumes:
+      - type: volume
+        source: p2p_state
+        target: /p2p-state
+        volume:
+          nocopy: true
+      - type: volume
+        source: p2p_ipc
+        target: /run/hermes-p2p
+        read_only: true
+        volume:
+          nocopy: true
+    labels:
+      com.hermes-p2p.managed: "true"
+      com.hermes-p2p.instance: "${HERMES_P2P_INSTANCE:-default}"
+      com.hermes-p2p.role: "keyholder"
+
+volumes:
+  p2p_state:
+    name: "hermes-p2p-${HERMES_P2P_INSTANCE:-default}-state"
+  p2p_ipc:
+    name: "hermes-p2p-${HERMES_P2P_INSTANCE:-default}-ipc"
+  p2p_relay:
+    name: "hermes-p2p-${HERMES_P2P_INSTANCE:-default}-relay"
+  # If HERMES_HOME_MOUNT is a named Docker volume (not a host bind path), uncomment:
+  # hermes_home:
+  #   external: true
+  #   name: "${HERMES_HOME_MOUNT}"

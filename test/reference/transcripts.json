@@ -1,0 +1,507 @@
+{
+  "schema_version": 1,
+  "source_commit": "73701dd",
+  "ed25519_seeds": [
+    {
+      "name": "rfc8032-vec1",
+      "seed_hex": "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+      "public_key_hex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+      "seed_sha256": "644d50ab64864c20a12b3c4656d46b4a48f69ef7c47ecdc8415cd28316b22ef5"
+    },
+    {
+      "name": "rfc8032-vec2",
+      "seed_hex": "4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb",
+      "public_key_hex": "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c",
+      "seed_sha256": "3d2d9682cdba529682a152f678e25c6c29847bf2588ca4e1b3023c1579f9958d"
+    },
+    {
+      "name": "rfc8032-vec3",
+      "seed_hex": "c5aa8df43f9f837bedb7442f31dcb7b166d38535076f094b85ce3a2e0b4458f7",
+      "public_key_hex": "fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025",
+      "seed_sha256": "d8eca0cca720d33bf6d9a3e8057053ff6a4d19a62a9874fa7f7004ea662fb2f9"
+    },
+    {
+      "name": "rfc8032-vec1024",
+      "seed_hex": "f5e5767cf153319517630f226876b86c8160cc583bc013744c6bf255f5cc0ee5",
+      "public_key_hex": "278117fc144c72340f67d0f2316e8386ceffbf2b2428c9c51fef7c597f1d426e",
+      "seed_sha256": "28024a74943422cca068bb8189df16977c0cd8b322fcdf9c782f59ab6c0aa7e9"
+    },
+    {
+      "name": "rfc8032-sha-abc",
+      "seed_hex": "833fe62409237b9d62ec77587520911e9a759cec1d19755b7da901b96dca3d42",
+      "public_key_hex": "ec172b93ad5e563bf4932c70e1245034c35467ef2efd4d64ebf819683467e2bf",
+      "seed_sha256": "918a483206abfc9207f58443b4403c208a687265175377ea43db32a0def92492"
+    },
+    {
+      "name": "fixed-server",
+      "seed_hex": "1111111111111111111111111111111111111111111111111111111111111111",
+      "public_key_hex": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+      "seed_sha256": "02d449a31fbb267c8f352e9968a79e3e5fc95c1bbeaa502fd6454ebde5a4bedc"
+    },
+    {
+      "name": "fixed-zero",
+      "seed_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+      "public_key_hex": "3b6a27bcceb6a42d62a3a8d02a6f0d73653215771de243a63ac048a18b59da29",
+      "seed_sha256": "66687aadf862bd776c8fc18b8e9f8e20089714856ee233b3902a591d0d5f2925"
+    },
+    {
+      "name": "fixed-ff",
+      "seed_hex": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "public_key_hex": "76a1592044a6e4f511265bca73a604d90b0529d1df602be30a19a9257660d1f5",
+      "seed_sha256": "af9613760f72635fbdb44a5a0a63c39f12af30f950a6ee5c971be188e89c4051"
+    }
+  ],
+  "bootstrap_cases": [
+    {
+      "raw": "",
+      "parsed": [
+        "88.99.3.86@node1.hyperdht.org:49737",
+        "142.93.90.113@node2.hyperdht.org:49737",
+        "138.68.147.8@node3.hyperdht.org:49737"
+      ],
+      "config_sha": "61862d15fea02dd9b09104f9c205cbacb3045cec037d217acc7baf52def52f9e"
+    },
+    {
+      "raw": "127.0.0.1:49800",
+      "parsed": [
+        "127.0.0.1:49800"
+      ],
+      "config_sha": "31fc0f82d154bcf9a428559dbc1104f0d6c367127f5da51ae36c2ee9b09292e1"
+    },
+    {
+      "raw": "127.0.0.1:49800, 10.0.0.1:49737",
+      "parsed": [
+        "127.0.0.1:49800",
+        "10.0.0.1:49737"
+      ],
+      "config_sha": "23972e22530a1310bc3ea91d964eaf5562c35b8b79a85bb56abc17bf17e7800d"
+    },
+    {
+      "raw": "88.99.3.86@node1.hyperdht.org:49737,142.93.90.113@node2.hyperdht.org:49737",
+      "parsed": [
+        "88.99.3.86@node1.hyperdht.org:49737",
+        "142.93.90.113@node2.hyperdht.org:49737"
+      ],
+      "config_sha": "4c49a1ecee4217c412c0546261c9812369f130e536d96dd79b4d3e280234d72e"
+    }
+  ],
+  "ttl_valid": [
+    {
+      "raw": "1s",
+      "seconds": 1
+    },
+    {
+      "raw": "90s",
+      "seconds": 90
+    },
+    {
+      "raw": "10m",
+      "seconds": 600
+    },
+    {
+      "raw": "1h",
+      "seconds": 3600
+    },
+    {
+      "raw": "1h30m",
+      "seconds": 5400
+    },
+    {
+      "raw": "24h",
+      "seconds": 86400
+    },
+    {
+      "raw": "1d",
+      "seconds": 86400
+    },
+    {
+      "raw": "600",
+      "seconds": 600
+    },
+    {
+      "raw": "2m30s",
+      "seconds": 150
+    }
+  ],
+  "ttl_invalid": [
+    "",
+    "0s",
+    "25h",
+    "86401",
+    "-10s",
+    "10w",
+    "abc"
+  ],
+  "label_valid": [
+    {
+      "raw": "",
+      "normalized": ""
+    },
+    {
+      "raw": "  MacBook Pro  ",
+      "normalized": "MacBook Pro"
+    },
+    {
+      "raw": "Phone (Work) #1",
+      "normalized": "Phone (Work) #1"
+    },
+    {
+      "raw": "café-设备",
+      "normalized": "café-设备"
+    },
+    {
+      "raw": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "normalized": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  ],
+  "label_invalid": [
+    "bad\nline",
+    "bad\u001besc",
+    "bad\u0000nul",
+    "bad sep",
+    "bad nbsp",
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  ],
+  "name_hint_cases": [
+    {
+      "raw": "",
+      "sanitized": null
+    },
+    {
+      "raw": "  prod-box  ",
+      "sanitized": "prod-box"
+    },
+    {
+      "raw": "my\nbox\u00001",
+      "sanitized": "mybox1"
+    },
+    {
+      "raw": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sanitized": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "raw": "   ",
+      "sanitized": null
+    }
+  ],
+  "invites_fixed": [
+    {
+      "name": "minimal",
+      "input": {
+        "s": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+        "t_hex": "4242424242424242424242424242424242424242424242424242424242424242",
+        "e": 1767226200,
+        "n": null,
+        "b": null
+      },
+      "expected": {
+        "code": "hermes-p2p-v1:eyJ2IjoxLCJzIjoiZDA0YWIyMzI3NDJiYjRhYjNhMTM2OGJkNDYxNWU0ZTZkMDIyNGFiNzFhMDE2YmFmODUyMGEzMzJjOTc3ODczNyIsInQiOiJRa0pDUWtKQ1FrSkNRa0pDUWtKQ1FrSkNRa0pDUWtKQ1FrSkNRa0pDUWtJIiwiZSI6MTc2NzIyNjIwMH0.2Wzy7A",
+        "payload_json": "{\"v\":1,\"s\":\"d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737\",\"t\":\"QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkI\",\"e\":1767226200}",
+        "id": "cd8107561ae90d94f5e1f92669d4900b",
+        "listener_seed_hex": "6eb51badea21a3c1f1ab7c28480cb9726becf58301e172164fdbe315fe8c4bba",
+        "listener_public_key_hex": "037321d12e7c147e683fe545d9d4bf0b916617811487688581ecc6ccde1a04bf",
+        "auth_hex": "853be94af9ce284707c02d32ac82d4c77d9640903458c77e9998b1fa84cf7590",
+        "auth_b64u": "hTvpSvnOKEcHwC0yrILUx32WQJA0WMd-mZix-oTPdZA",
+        "auth_sha256": "e723fba4a0dbcb5f417c03084b4337398e46a24c82931ed2d1f66098097121ce",
+        "decoded_s": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+        "decoded_e": 1767226200,
+        "decoded_n": null,
+        "decoded_b": null
+      }
+    },
+    {
+      "name": "full",
+      "input": {
+        "s": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+        "t_hex": "7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a",
+        "e": 1767229200,
+        "n": "prod-eu",
+        "b": [
+          "127.0.0.1:49800",
+          "10.0.0.2:49737"
+        ]
+      },
+      "expected": {
+        "code": "hermes-p2p-v1:eyJ2IjoxLCJzIjoiZDA0YWIyMzI3NDJiYjRhYjNhMTM2OGJkNDYxNWU0ZTZkMDIyNGFiNzFhMDE2YmFmODUyMGEzMzJjOTc3ODczNyIsInQiOiJlbnA2ZW5wNmVucDZlbnA2ZW5wNmVucDZlbnA2ZW5wNmVucDZlbnA2ZW5vIiwiZSI6MTc2NzIyOTIwMCwibiI6InByb2QtZXUiLCJiIjpbIjEyNy4wLjAuMTo0OTgwMCIsIjEwLjAuMC4yOjQ5NzM3Il19.29G9nA",
+        "payload_json": "{\"v\":1,\"s\":\"d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737\",\"t\":\"enp6enp6enp6enp6enp6enp6enp6enp6enp6enp6eno\",\"e\":1767229200,\"n\":\"prod-eu\",\"b\":[\"127.0.0.1:49800\",\"10.0.0.2:49737\"]}",
+        "id": "0b52ea9002b8ada44f2e676914034706",
+        "listener_seed_hex": "f4682c954e9659843c1c9af9e8ffdf70c99ba2c8eda500354ee4ca0d0d5988e4",
+        "listener_public_key_hex": "73b4f196840bac5ba52fa5fb5c505901a147de6347ed27ead379e0a54400374f",
+        "auth_hex": "ec820ebde036bf548d8aaba8b76de65c43fd36342f61e0d8d31df18165fb4130",
+        "auth_b64u": "7IIOveA2v1SNiquot23mXEP9NjQvYeDY0x3xgWX7QTA",
+        "auth_sha256": "2f42571990e17db6a0ef3a74e65f44c6cf317919abca87d575b6926486927123",
+        "decoded_s": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+        "decoded_e": 1767229200,
+        "decoded_n": "prod-eu",
+        "decoded_b": [
+          "127.0.0.1:49800",
+          "10.0.0.2:49737"
+        ]
+      }
+    }
+  ],
+  "allowlist_parsing": {
+    "raw_b64": "IyBoZWFkZXIgY29tbWVudA0KICBBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBICAjIE1hY0Jvb2sgUHJvDQoNCmFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWEgIyBkdXBsaWNhdGUKbm90LXZhbGlkICMgYmFkIDEKYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYgpzaG9ydCAjIGJhZCAyDQo=",
+    "entries": [
+      {
+        "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "label": "MacBook Pro"
+      },
+      {
+        "key": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "label": ""
+      }
+    ],
+    "sha256": "0734991090959a80de100a2d7bb9f745a6491bba07d377767977ef3be7985d1d",
+    "bad_lines": 2,
+    "duplicates": 1
+  },
+  "revoked_parsing": [
+    {
+      "name": "valid_crlf",
+      "raw_b64": "IyByZXZva2VkDQogIENDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0MgICMgb2xkDQpiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiCg==",
+      "ok": true,
+      "keys": [
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      ],
+      "sha256": "65240dae4ff0a0c30e719a76cc89510c57ff78ef003aec9482c0e143921e18d0"
+    },
+    {
+      "name": "bom_rejected",
+      "raw_b64": "77u/YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYQo=",
+      "ok": false,
+      "keys": [],
+      "sha256": null
+    },
+    {
+      "name": "trailing_cr_rejected",
+      "raw_b64": "YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYQ0=",
+      "ok": false,
+      "keys": [],
+      "sha256": null
+    },
+    {
+      "name": "nul_rejected",
+      "raw_b64": "YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYQAK",
+      "ok": false,
+      "keys": [],
+      "sha256": null
+    },
+    {
+      "name": "malformed_line",
+      "raw_b64": "bm90LWEtaGV4LWtleQo=",
+      "ok": false,
+      "keys": [],
+      "sha256": null
+    }
+  ],
+  "state_workflow": {
+    "fixed_server_seed_hex": "1111111111111111111111111111111111111111111111111111111111111111",
+    "fixed_server_pk": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+    "fixed_now": 1767225600,
+    "fixed_t_hex": "4242424242424242424242424242424242424242424242424242424242424242",
+    "fixed_t_hex_2": "7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a",
+    "keys": {
+      "ka": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "kb": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "kc": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    "redeemed_record": {
+      "version": 1,
+      "id": "abcdef0123456789abcdef0123456789",
+      "device_public_key": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "label": "iPhone",
+      "redeemed_at": 1767225500,
+      "invite_created_at": 1767225300,
+      "invite_expires_at": 1767225900
+    },
+    "redeemed_sha": "67288899fed5159c6a2651d0dd4b9e916c148c55e8494f33bddc1ee100c44a60",
+    "allow_after_key_b64": "IyBPbmUgcGFpcmVkIGRldmljZSBwdWJsaWMga2V5ICg2NCBoZXggY2hhcnMpIHBlciBsaW5lCg==",
+    "pair1": {
+      "action": "paired",
+      "unrevoked": false,
+      "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "label": "MacBook",
+      "allow_sha": "430b35ae4f0b966df528be8eb7f1c7157ef0f7e441a0fd742d7a3a7ff132c350",
+      "revoked_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "allow_after_pair1_b64": "IyBPbmUgcGFpcmVkIGRldmljZSBwdWJsaWMga2V5ICg2NCBoZXggY2hhcnMpIHBlciBsaW5lCiMgcmV2IDEKYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSAgIyBNYWNCb29rCg==",
+    "pair1_dup": {
+      "action": "already_paired",
+      "unrevoked": false,
+      "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "label": "MacBook",
+      "allow_sha": "430b35ae4f0b966df528be8eb7f1c7157ef0f7e441a0fd742d7a3a7ff132c350",
+      "revoked_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "pair1_upd": {
+      "action": "updated",
+      "unrevoked": false,
+      "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "label": "MacBook Pro",
+      "allow_sha": "00de5526305dfa76a4189e8835ba25c1a3263d8a465c5640ee109db8c97c11bb",
+      "revoked_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "allow_after_upd_b64": "IyBPbmUgcGFpcmVkIGRldmljZSBwdWJsaWMga2V5ICg2NCBoZXggY2hhcnMpIHBlciBsaW5lCiMgcmV2IDIKYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSAgIyBNYWNCb29rIFBybwo=",
+    "pair2": {
+      "action": "paired",
+      "unrevoked": false,
+      "key": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "label": "",
+      "allow_sha": "599c41ef534a5cc3aa1b57752915af8a2cf1e7f13eb8f9e6102c5d810dc7fd2d",
+      "revoked_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "allow_after_pair2_b64": "IyBPbmUgcGFpcmVkIGRldmljZSBwdWJsaWMga2V5ICg2NCBoZXggY2hhcnMpIHBlciBsaW5lCiMgcmV2IDMKYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSAgIyBNYWNCb29rIFBybwpiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiCg==",
+    "invite_created": {
+      "id": "cd8107561ae90d94f5e1f92669d4900b",
+      "label": "iPad",
+      "created_at": 1767225600,
+      "expires_at": 1767226200,
+      "ttl_secs": 600,
+      "name_hint": "default",
+      "bootstrap": [
+        "127.0.0.1:49800"
+      ],
+      "code": "hermes-p2p-v1:eyJ2IjoxLCJzIjoiZDA0YWIyMzI3NDJiYjRhYjNhMTM2OGJkNDYxNWU0ZTZkMDIyNGFiNzFhMDE2YmFmODUyMGEzMzJjOTc3ODczNyIsInQiOiJRa0pDUWtKQ1FrSkNRa0pDUWtKQ1FrSkNRa0pDUWtKQ1FrSkNRa0pDUWtJIiwiZSI6MTc2NzIyNjIwMCwibiI6ImRlZmF1bHQiLCJiIjpbIjEyNy4wLjAuMTo0OTgwMCJdfQ.3ua1WQ"
+    },
+    "invite_file_b64": "ewogICJ2ZXJzaW9uIjogMSwKICAiaWQiOiAiY2Q4MTA3NTYxYWU5MGQ5NGY1ZTFmOTI2NjlkNDkwMGIiLAogICJsaXN0ZW5lcl9zZWVkIjogIjZlYjUxYmFkZWEyMWEzYzFmMWFiN2MyODQ4MGNiOTcyNmJlY2Y1ODMwMWUxNzIxNjRmZGJlMzE1ZmU4YzRiYmEiLAogICJsaXN0ZW5lcl9wdWJsaWNfa2V5IjogIjAzNzMyMWQxMmU3YzE0N2U2ODNmZTU0NWQ5ZDRiZjBiOTE2NjE3ODExNDg3Njg4NTgxZWNjNmNjZGUxYTA0YmYiLAogICJhdXRoX3NoYTI1NiI6ICJlNzIzZmJhNGEwZGJjYjVmNDE3YzAzMDg0YjQzMzczOThlNDZhMjRjODI5MzFlZDJkMWY2NjA5ODA5NzEyMWNlIiwKICAibGFiZWwiOiAiaVBhZCIsCiAgImNyZWF0ZWRfYXQiOiAxNzY3MjI1NjAwLAogICJleHBpcmVzX2F0IjogMTc2NzIyNjIwMAp9Cg==",
+    "list_snapshot": {
+      "paired": [
+        {
+          "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "label": "MacBook Pro",
+          "source": "allow"
+        },
+        {
+          "key": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "label": "",
+          "source": "allow"
+        },
+        {
+          "key": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "label": "iPhone",
+          "source": "invite",
+          "invite_id": "abcdef0123456789abcdef0123456789",
+          "redeemed_at": 1767225500
+        }
+      ],
+      "pending_invites": [
+        {
+          "id": "cd8107561ae90d94f5e1f92669d4900b",
+          "label": "iPad",
+          "expires_at": 1767226200,
+          "remaining_s": 600,
+          "listening": false,
+          "state": "pending"
+        }
+      ],
+      "expired_invites": [],
+      "revoked_count": 0,
+      "bad_lines": 0,
+      "allow_sha": "599c41ef534a5cc3aa1b57752915af8a2cf1e7f13eb8f9e6102c5d810dc7fd2d",
+      "redeemed_sha": "67288899fed5159c6a2651d0dd4b9e916c148c55e8494f33bddc1ee100c44a60",
+      "revoked_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "cli_list_json": {
+      "paired": [
+        {
+          "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "label": "MacBook Pro",
+          "source": "allow"
+        },
+        {
+          "key": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "label": "iPhone",
+          "source": "invite",
+          "invite_id": "abcdef0123456789abcdef0123456789",
+          "redeemed_at": 1767225500
+        }
+      ],
+      "pending_invites": [],
+      "expired_invites": [],
+      "revoked_count": 0,
+      "bad_lines": 0,
+      "allow_sha": "367fd125157d19ce2cc1d9a43cddef8bf97bb371ea0282769cc2d37c9f36641d",
+      "redeemed_sha": "67288899fed5159c6a2651d0dd4b9e916c148c55e8494f33bddc1ee100c44a60",
+      "revoked_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "cli_status_json": {
+      "enabled": false,
+      "public_key": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+      "seed_state": "ok",
+      "effective_ok": true,
+      "auth_errors": [],
+      "paired": 2,
+      "revoked": 0,
+      "bad_lines": 0,
+      "allow_sha": "367fd125157d19ce2cc1d9a43cddef8bf97bb371ea0282769cc2d37c9f36641d",
+      "redeemed_sha": "67288899fed5159c6a2651d0dd4b9e916c148c55e8494f33bddc1ee100c44a60",
+      "revoked_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "pending_invites": [],
+      "expired_invites": [],
+      "bootstrap": [
+        "88.99.3.86@node1.hyperdht.org:49737",
+        "142.93.90.113@node2.hyperdht.org:49737",
+        "138.68.147.8@node3.hyperdht.org:49737"
+      ],
+      "bootstrap_error": null,
+      "config_sha": "61862d15fea02dd9b09104f9c205cbacb3045cec037d217acc7baf52def52f9e",
+      "status_file": "missing",
+      "status_age_s": null,
+      "status_fresh": false,
+      "sidecar": null
+    },
+    "revoke_pending": {
+      "id": "0b52ea9002b8ada44f2e676914034706",
+      "deleted_invite": true,
+      "invite_acked": false,
+      "was_redeemed": false,
+      "device_key": null,
+      "device_label": null,
+      "already_revoked": false,
+      "device_acked": false
+    },
+    "revoke_redeemed": {
+      "id": "abcdef0123456789abcdef0123456789",
+      "deleted_invite": false,
+      "invite_acked": false,
+      "was_redeemed": true,
+      "device_key": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "device_label": "iPhone",
+      "already_revoked": false,
+      "device_acked": false
+    },
+    "revoked_after_inv_revoke_b64": "IyBSZXZva2VkIFAyUCBkZXZpY2UgcHVibGljIGtleXMgKDY0IGhleCBjaGFycykgcGVyIGxpbmUKIyByZXYgMQpjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjICAjIGlQaG9uZQo=",
+    "unpair_allow": {
+      "key": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "label": "",
+      "source": "allow",
+      "allow_sha": "5987c781bad6946b206d88dafe8c618cf1f2d4b8039e076f7477b186146b5314",
+      "revoked_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "redeemed_sha": "67288899fed5159c6a2651d0dd4b9e916c148c55e8494f33bddc1ee100c44a60",
+      "acked": false
+    },
+    "allow_after_unpair_kb_b64": "IyBPbmUgcGFpcmVkIGRldmljZSBwdWJsaWMga2V5ICg2NCBoZXggY2hhcnMpIHBlciBsaW5lCiMgcmV2IDQKYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSAgIyBNYWNCb29rIFBybwo=",
+    "unpair_redeemed": {
+      "key": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "label": "iPhone",
+      "source": "invite",
+      "allow_sha": "5987c781bad6946b206d88dafe8c618cf1f2d4b8039e076f7477b186146b5314",
+      "revoked_sha": "86ed2da34a4fa645b91fa03d5e86532a2e6f9d9e0450ed29db7b5119bfb8ef4d",
+      "redeemed_sha": "67288899fed5159c6a2651d0dd4b9e916c148c55e8494f33bddc1ee100c44a60",
+      "acked": false
+    },
+    "revoked_after_unpair_kc_b64": "IyBSZXZva2VkIFAyUCBkZXZpY2UgcHVibGljIGtleXMgKDY0IGhleCBjaGFycykgcGVyIGxpbmUKIyByZXYgMQpjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjICAjIGlQaG9uZQo=",
+    "pair_unrevoke": {
+      "action": "paired",
+      "unrevoked": true,
+      "key": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "label": "iPhone Restored",
+      "allow_sha": "2f4983eb4fd3f2eb67749aad5e6ac3127ca299bac18bf3499f1f2ebe2fa38a64",
+      "revoked_sha": "476cfb005d719ffd22de7595f33fe6ba5fc73dcb30bc463b519a08f8fe4a0604"
+    },
+    "allow_after_unrev_b64": "IyBPbmUgcGFpcmVkIGRldmljZSBwdWJsaWMga2V5ICg2NCBoZXggY2hhcnMpIHBlciBsaW5lCiMgcmV2IDUKYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSAgIyBNYWNCb29rIFBybwpjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjICAjIGlQaG9uZSBSZXN0b3JlZAo=",
+    "revoked_after_unrev_b64": "IyBSZXZva2VkIFAyUCBkZXZpY2UgcHVibGljIGtleXMgKDY0IGhleCBjaGFycykgcGVyIGxpbmUKIyByZXYgMgo="
+  }
+}

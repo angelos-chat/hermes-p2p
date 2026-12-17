@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "scale": 8,
+  "quiet_zone": 4,
+  "fixtures": [
+    {
+      "name": "minimal",
+      "png": "minimal.png",
+      "link_file": "minimal.link.txt",
+      "link": "hermes-p2p://pair?code=hermes-p2p-v1:eyJ2IjoxLCJzIjoiZDc1YTk4MDE4MmIxMGFiN2Q1NGJmZWQzYzk2NDA3M2EwZWUxNzJmM2RhYTYyMzI1YWYwMjFhNjhmNzA3NTExYSIsInQiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R4QVJFaE1VRlJZWEdCa2FHeHdkSGg4IiwiZSI6MTg5MzQ1NjAwMH0.C6U3rw",
+      "canonical_code": "hermes-p2p-v1:eyJ2IjoxLCJzIjoiZDc1YTk4MDE4MmIxMGFiN2Q1NGJmZWQzYzk2NDA3M2EwZWUxNzJmM2RhYTYyMzI1YWYwMjFhNjhmNzA3NTExYSIsInQiOiJBQUVDQXdRRkJnY0lDUW9MREEwT0R4QVJFaE1VRlJZWEdCa2FHeHdkSGg4IiwiZSI6MTg5MzQ1NjAwMH0.C6U3rw",
+      "byte_length": 235,
+      "qr_version": 10,
+      "qr_size": 57,
+      "qr_ecc": "L",
+      "qr_mask": 3,
+      "grid_sha256": "6326b30b037aa0fe06dd07fb689887413c2434ea8bd4245ea5cac5f9481f5877",
+      "png_sha256": "560f5cb8fa203fa7ad6b058981ad143971e1fd3556fe2e82dc18ed1efdbcf11c",
+      "png_bytes": 2364
+    },
+    {
+      "name": "unicode-name",
+      "png": "unicode-name.png",
+      "link_file": "unicode-name.link.txt",
+      "link": "hermes-p2p://pair?code=hermes-p2p-v1:eyJ2IjoxLCJzIjoiZmM1MWNkOGU2MjE4YTFhMzhkYTQ3ZWQwMDIzMGYwNTgwODE2ZWQxM2JhMzMwM2FjNWRlYjkxMTU0ODkwODAyNSIsInQiOiJfLTdkekx1cW1ZaDNabFZFTXlJUkFBRWpSV2VKcTgzdkFTTkZaNG1yemU4IiwiZSI6MTg5MzYyODgwMCwibiI6IkNhZsOpIEhlcm1lcyDigJQgcHJvZCJ9.HRJErA",
+      "canonical_code": "hermes-p2p-v1:eyJ2IjoxLCJzIjoiZmM1MWNkOGU2MjE4YTFhMzhkYTQ3ZWQwMDIzMGYwNTgwODE2ZWQxM2JhMzMwM2FjNWRlYjkxMTU0ODkwODAyNSIsInQiOiJfLTdkekx1cW1ZaDNabFZFTXlJUkFBRWpSV2VKcTgzdkFTTkZaNG1yemU4IiwiZSI6MTg5MzYyODgwMCwibiI6IkNhZsOpIEhlcm1lcyDigJQgcHJvZCJ9.HRJErA",
+      "byte_length": 272,
+      "qr_version": 11,
+      "qr_size": 61,
+      "qr_ecc": "L",
+      "qr_mask": 1,
+      "grid_sha256": "6ff8edc636a32fc57714726a90cc8671c595c644a58805ced149f5922ac4a1e0",
+      "png_sha256": "ab13c0f8f6cf39479bc73a2b2c4c683d81961675e5842c8e3205b02dc89b5c38",
+      "png_bytes": 2665
+    },
+    {
+      "name": "bootstrap",
+      "png": "bootstrap.png",
+      "link_file": "bootstrap.link.txt",
+      "link": "hermes-p2p://pair?code=hermes-p2p-v1:eyJ2IjoxLCJzIjoiM2Q0MDE3YzNlODQzODk1YTkyYjcwYWE3NGQxYjdlYmM5Yzk4MmNjZjJlYzQ5NjhjYzBjZDU1ZjEyYWY0NjYwYyIsInQiOiJvS0dpbzZTbHBxZW9xYXFycksydXI3Q3hzck8wdGJhM3VMbTZ1N3k5dnI4IiwiZSI6MTg5MzU0MjQwMCwibiI6IkhvbWUgSGVybWVzIiwiYiI6WyIxMjcuMC4wLjE6NDk3MzciLCI4OC45OS4zLjg2QG5vZGUxLmh5cGVyZGh0Lm9yZzo0OTczNyJdfQ.x7DO_A",
+      "canonical_code": "hermes-p2p-v1:eyJ2IjoxLCJzIjoiM2Q0MDE3YzNlODQzODk1YTkyYjcwYWE3NGQxYjdlYmM5Yzk4MmNjZjJlYzQ5NjhjYzBjZDU1ZjEyYWY0NjYwYyIsInQiOiJvS0dpbzZTbHBxZW9xYXFycksydXI3Q3hzck8wdGJhM3VMbTZ1N3k5dnI4IiwiZSI6MTg5MzU0MjQwMCwibiI6IkhvbWUgSGVybWVzIiwiYiI6WyIxMjcuMC4wLjE6NDk3MzciLCI4OC45OS4zLjg2QG5vZGUxLmh5cGVyZGh0Lm9yZzo0OTczNyJdfQ.x7DO_A",
+      "byte_length": 342,
+      "qr_version": 12,
+      "qr_size": 65,
+      "qr_ecc": "L",
+      "qr_mask": 1,
+      "grid_sha256": "b94c77561d6e585aece2fe61a0aad8cd39f5b9ed80fb02c8236f884f414285ee",
+      "png_sha256": "4afdeb65ed2791a7a955ba6068c307c0cb6e0d745d9facf2350a649f311872fb",
+      "png_bytes": 2883
+    },
+    {
+      "name": "version-15",
+      "png": "version-15.png",
+      "link_file": "version-15.link.txt",
+      "link": "hermes-p2p://pair?code=hermes-p2p-v1:eyJ2IjoxLCJzIjoiZDc1YTk4MDE4MmIxMGFiN2Q1NGJmZWQzYzk2NDA3M2EwZWUxNzJmM2RhYTYyMzI1YWYwMjFhNjhmNzA3NTExYSIsInQiOiJFQkVTRXhRVkZoY1lHUm9iSEIwZUh5QWhJaU1rSlNZbktDa3FLeXd0TGk4IiwiZSI6MTg5MzcxNTIwMCwibiI6IlByb2R1Y3Rpb24gQ2x1c3RlciBFVS1XZXN0IEdhdGV3YXkiLCJiIjpbIjg4Ljk5LjMuODZAbm9kZTEuaHlwZXJkaHQub3JnOjQ5NzM3IiwiMTQyLjkzLjkwLjExM0Bub2RlMi5oeXBlcmRodC5vcmc6NDk3MzciLCIxMzguNjguMTQ3LjhAbm9kZTMuaHlwZXJkaHQub3JnOjQ5NzM3IiwiMTkyLjAuMi4xMEBkaHQtYi5leGFtcGxlLmludmFsaWQ6NDk3MzciXX0.oprDQA",
+      "canonical_code": "hermes-p2p-v1:eyJ2IjoxLCJzIjoiZDc1YTk4MDE4MmIxMGFiN2Q1NGJmZWQzYzk2NDA3M2EwZWUxNzJmM2RhYTYyMzI1YWYwMjFhNjhmNzA3NTExYSIsInQiOiJFQkVTRXhRVkZoY1lHUm9iSEIwZUh5QWhJaU1rSlNZbktDa3FLeXd0TGk4IiwiZSI6MTg5MzcxNTIwMCwibiI6IlByb2R1Y3Rpb24gQ2x1c3RlciBFVS1XZXN0IEdhdGV3YXkiLCJiIjpbIjg4Ljk5LjMuODZAbm9kZTEuaHlwZXJkaHQub3JnOjQ5NzM3IiwiMTQyLjkzLjkwLjExM0Bub2RlMi5oeXBlcmRodC5vcmc6NDk3MzciLCIxMzguNjguMTQ3LjhAbm9kZTMuaHlwZXJkaHQub3JnOjQ5NzM3IiwiMTkyLjAuMi4xMEBkaHQtYi5leGFtcGxlLmludmFsaWQ6NDk3MzciXX0.oprDQA",
+      "byte_length": 511,
+      "qr_version": 15,
+      "qr_size": 77,
+      "qr_ecc": "L",
+      "qr_mask": 2,
+      "grid_sha256": "ae91e3bb352f32b714f16ceefcc7068ab416b7f1c51a62073943b492f9c9894f",
+      "png_sha256": "9449f71e16cc284b7454cb9a7a6b203fa2e14972520fc023ac58eb7b9fbc4fad",
+      "png_bytes": 3974
+    }
+  ]
+}

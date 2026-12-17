@@ -1,0 +1,13 @@
+.git
+.gitignore
+node_modules
+test/
+!test/p2p-invite-vectors.json
+docs/
+deploy/
+scripts/
+install.sh
+.gitlab-ci.yml
+README.md
+CHANGELOG.md
+SECURITY.md

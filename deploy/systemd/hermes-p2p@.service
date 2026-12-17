@@ -1,0 +1,39 @@
+[Unit]
+Description=Hermes P2P Key-Holder Sidecar (%i)
+Documentation=https://github.com/NousResearch/hermes-agent
+After=network-online.target hermes-p2p-ticketer@%i.service
+Wants=network-online.target hermes-p2p-ticketer@%i.service
+
+[Service]
+Type=simple
+User=hermes-p2p-%i
+Group=hermes-p2p-%i
+SupplementaryGroups=hermes-p2p-ipc-%i
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=HOME=/tmp
+Environment=NODE_PATH=
+Environment=HERMES_P2P_STATE=/var/lib/hermes-p2p/%i
+Environment=HERMES_P2P_TICKET_SOCK=/run/hermes-p2p/%i/tickets.sock
+ExecStart=/opt/hermes-p2p/current/node/bin/node /opt/hermes-p2p/current/src/server.mjs --state /var/lib/hermes-p2p/%i --ticket-sock /run/hermes-p2p/%i/tickets.sock
+Restart=on-failure
+RestartSec=5s
+RestartPreventExitStatus=78
+
+# Isolation & hardening (D10, I2):
+# - Never sees Hermes home (ProtectHome=yes + per-instance InaccessiblePaths drop-in).
+# - AF_NETLINK is required by dht-rpc / udx-native interface enumeration.
+# - MemoryDenyWriteExecute is intentionally omitted (incompatible with V8 JIT).
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+UMask=0077
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+ReadWritePaths=/var/lib/hermes-p2p/%i
+ReadOnlyPaths=-/run/hermes-p2p/%i
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target
