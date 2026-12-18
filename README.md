@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/logo.svg" width="160" alt="hermes-p2p logo"></p>
+
 # hermes-p2p
 
 Standalone HyperDHT P2P access sidecar and CLI for stock [Hermes](https://github.com/NousResearch/hermes-agent) deployments. Lets Hermes Native apps connect to your Hermes gateway end-to-end encrypted over Noise/HyperDHT with **no open inbound port, no public domain, and no central account**.
