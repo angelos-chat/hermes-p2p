@@ -1990,12 +1990,18 @@ function makeChunkedEndDetector () {
 const SOCK_PATH_MAX_BYTES = 103 // sun_path is 104 bytes on macOS, 108 on Linux, including the NUL
 function mkProxySockDir (base) {
   const dir = fs.mkdtempSync(path.join(base, 'hermes-p2p-'))
-  fs.chmodSync(dir, 0o700)
+  try {
+    fs.chmodSync(dir, 0o700)
+  } catch (err) {
+    try { fs.rmdirSync(dir) } catch {}
+    throw err
+  }
   return dir
 }
 function createProxySockDir () {
-  const first = String(process.env.RUNTIME_DIRECTORY || '').split(':')[0]
-  if (first) {
+  const raw = String(process.env.RUNTIME_DIRECTORY || '')
+  if (raw) {
+    const first = raw.split(':')[0]
     let reason = 'not an existing absolute directory'
     try {
       if (path.isAbsolute(first) && fs.statSync(first).isDirectory()) {
