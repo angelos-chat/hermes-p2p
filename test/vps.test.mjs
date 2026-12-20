@@ -310,6 +310,9 @@ test('systemd template units enforce D10 hardening invariants (no EnvironmentFil
   assert.match(kh, /^RestrictAddressFamilies=.*AF_NETLINK/m)
   assert.match(kh, /^ReadWritePaths=\/var\/lib\/hermes-p2p\/%i$/m)
   assert.match(kh, /^ReadOnlyPaths=-\/run\/hermes-p2p\/%i$/m)
+  // proxy.sock lives in a private runtime dir: PrivateTmp is age-cleaned under a long-running unit.
+  assert.match(kh, /^RuntimeDirectory=hermes-p2p-proxy-%i$/m)
+  assert.match(kh, /^RuntimeDirectoryMode=0700$/m)
   assert.match(kh, /^MemoryMax=256M$/m)
   assert.match(kh, /^RestartPreventExitStatus=78$/m)
   assert.ok(!/^MemoryDenyWriteExecute=/m.test(kh))

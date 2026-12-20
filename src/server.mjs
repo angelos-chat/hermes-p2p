@@ -1981,10 +1981,64 @@ function makeChunkedEndDetector () {
   }
 }
 
-// ---------- internal authenticating proxy (container-local mkdtemp 0700) ----------
-const sockDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hermes-p2p-'))
-fs.chmodSync(sockDir, 0o700)
+// ---------- internal authenticating proxy (private mkdtemp 0700) ----------
+// proxy.sock lives as long as the process, so it goes in the service manager's runtime directory
+// when there is one (systemd RuntimeDirectory= exports RUNTIME_DIRECTORY, ':'-joined when several
+// are set). The temp dir is the fallback for Docker and manual runs only: systemd-tmpfiles ages
+// /tmp, a unit's PrivateTmp included, and unlinks the socket under a sidecar that has been up
+// longer than the age limit, after which every admitted stream is reset.
+const SOCK_PATH_MAX_BYTES = 103 // sun_path is 104 bytes on macOS, 108 on Linux, including the NUL
+function mkProxySockDir (base) {
+  const dir = fs.mkdtempSync(path.join(base, 'hermes-p2p-'))
+  fs.chmodSync(dir, 0o700)
+  return dir
+}
+function createProxySockDir () {
+  const first = String(process.env.RUNTIME_DIRECTORY || '').split(':')[0]
+  if (first) {
+    let reason = 'not an existing absolute directory'
+    try {
+      if (path.isAbsolute(first) && fs.statSync(first).isDirectory()) {
+        // 'hermes-p2p-XXXXXX' is what mkdtemp appends; check the length before creating anything.
+        if (Buffer.byteLength(path.join(first, 'hermes-p2p-XXXXXX', 'proxy.sock')) > SOCK_PATH_MAX_BYTES) {
+          reason = 'socket path too long'
+        } else {
+          return mkProxySockDir(first)
+        }
+      }
+    } catch (err) {
+      reason = String(err?.code || 'unusable')
+    }
+    warn(`ignoring RUNTIME_DIRECTORY (${reason}); proxy.sock falls back to the temp dir`)
+  }
+  return mkProxySockDir(os.tmpdir())
+}
+const sockDir = createProxySockDir()
 const sockPath = path.join(sockDir, 'proxy.sock')
+
+// A failed hand-off resets the peer's stream, so it must leave a trace: one line per window, with
+// the count it stands for. A peer that went away or was revoked mid-connect is not a failure.
+const PROXY_SOCK_GONE_CODES = new Set(['ENOENT', 'ENOTDIR', 'ECONNREFUSED'])
+let proxyHandoffLastLog = 0
+let proxyHandoffSuppressed = 0
+const peerGoneError = message => Object.assign(new Error(message), { peerGone: true })
+
+function logProxyHandoffFailure (peerHex, err) {
+  if (shuttingDown || err?.peerGone) return
+  const now = Date.now()
+  if (now - proxyHandoffLastLog < REJECT_LOG_WINDOW_MS) {
+    proxyHandoffSuppressed++
+    return
+  }
+  const code = /^[A-Z][A-Z0-9_]{0,31}$/.test(String(err?.code || '')) ? err.code : 'ERROR'
+  const detail = PROXY_SOCK_GONE_CODES.has(code)
+    ? `${sockPath} is gone; no paired device can connect until the sidecar is restarted`
+    : sockPath
+  const more = proxyHandoffSuppressed > 0 ? `, ${proxyHandoffSuppressed} more since the last report` : ''
+  proxyHandoffLastLog = now
+  proxyHandoffSuppressed = 0
+  warn(`proxy hand-off failed for peer ${peerHex.slice(0, 8)}: ${code} (${detail}${more})`)
+}
 
 // Explicit per-connection 16-byte nonce correlation over proxy.sock (Findings #4 & #5):
 // no FIFO ordering that could shift peer attribution on timeouts, and clean teardown if
@@ -2018,16 +2072,16 @@ function connectToProxy (peerHex, pair) {
       reject(err)
     }
 
-    const cancelConnect = () => fail(new Error('proxy.sock connect cancelled'))
+    const cancelConnect = () => fail(peerGoneError('proxy.sock connect cancelled'))
     pair.cancelConnect = cancelConnect
 
     const startConnect = () => {
       delayTimer = null
       if (entry.settled || pair.closed || pair.revoked || pair.stream.destroyed || !isPeerAllowed(peerHex)) {
-        return fail(new Error('peer closed before proxy connect'))
+        return fail(peerGoneError('peer closed before proxy connect'))
       }
       pendingProxyConns.set(tokHex, entry)
-      entry.timer = setTimeout(() => fail(new Error('proxy.sock connect timeout')), 2000)
+      entry.timer = setTimeout(() => fail(Object.assign(new Error('proxy.sock connect timeout'), { code: 'ETIMEDOUT' })), 2000)
       if (entry.timer.unref) entry.timer.unref()
 
       const local = net.connect({ path: sockPath, allowHalfOpen: true })
@@ -2431,7 +2485,7 @@ const rawProxyServer = net.createServer({ allowHalfOpen: true }, srvSock => {
         entry.settled = true
         if (entry.timer) { clearTimeout(entry.timer); entry.timer = null }
         try { entry.local?.destroy() } catch {}
-        entry.reject(new Error('peer closed or revoked during proxy handshake'))
+        entry.reject(peerGoneError('peer closed or revoked during proxy handshake'))
       }
       try { srvSock.destroy() } catch {}
       return
@@ -3031,7 +3085,8 @@ function createDhtServer () {
         if (srvSock.destroyed) pump.noteBPeerClosed()
         else srvSock.once('close', () => pump.noteBPeerClosed())
         if (pump.canResumeA && !streamEndedEarly) stream.resume()
-      }, () => {
+      }, err => {
+        logProxyHandoffFailure(peerHex, err)
         pair.abort()
       })
     }
