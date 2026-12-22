@@ -43,6 +43,7 @@ Both units are installed as **system units** (supporting system-unit, `--user`, 
   - `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`, `PrivateDevices=yes`, `NoNewPrivileges=yes`, empty `CapabilityBoundingSet=`, `UMask=0077`, `MemoryMax=256M`, `RestartPreventExitStatus=78` (prevents restart loops while `.restore.journal` exists), no `EnvironmentFile=`.
   - `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK` (`AF_NETLINK` is required by `dht-rpc`/`udx-native` network interface enumeration).
   - `ReadWritePaths=/var/lib/hermes-p2p/%i`, `ReadOnlyPaths=-/run/hermes-p2p/%i`, drop-in `InaccessiblePaths=-"<HERMES_HOME>"` (with systemd `%` escaping).
+  - `RuntimeDirectory=hermes-p2p-proxy-%i`, `RuntimeDirectoryMode=0700`: `/run/hermes-p2p-proxy-<inst>` holds the key holder's internal `proxy.sock` and is removed when the unit stops. It is deliberately not in `PrivateTmp`, because `systemd-tmpfiles` ages `/tmp` (private tmp included) and would remove the socket under a long-running key holder.
   - `MemoryDenyWriteExecute` is intentionally omitted (incompatible with V8 JIT).
 - **`/etc/systemd/system/hermes-p2p-ticketer@.service`** + drop-in `/etc/systemd/system/hermes-p2p-ticketer@<inst>.service.d/override.conf`:
   - Drop-in sets `User=<gwuser>`, `ExecStartPre=+/usr/bin/install -d -m 2750 -o <gwuser> -g hermes-p2p-ipc-<inst> /run/hermes-p2p/%i`, and explicit `HERMES_HOME`, `HOME`, `HERMES_BIN`, `PATH`.

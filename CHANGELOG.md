@@ -4,6 +4,12 @@ All notable changes to `hermes-p2p` will be documented in this file.
 Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Fixed
+- On Linux VPS installs, a key holder that had been running for longer than the `/tmp` age limit (10 days by default) stopped serving every paired device: `systemd-tmpfiles` removed its internal `proxy.sock` from the unit's `PrivateTmp`, and each admitted stream was then reset with nothing in the journal. `hermes-p2p@.service` now sets `RuntimeDirectory=hermes-p2p-proxy-%i` (mode `0700`) and the key holder creates the socket under `RUNTIME_DIRECTORY`, falling back to the temp dir (with a warning if `RUNTIME_DIRECTORY` is set but unusable) for Docker and manual runs. `hermes-p2p upgrade` and `reconcile` install the new unit; restarting an affected key holder restores service in the meantime.
+- A failed hand-off to the internal proxy socket is now logged (`WARN: proxy hand-off failed for peer <prefix>: <code> (...)`, at most once per 10 seconds with the number of suppressed failures) instead of silently resetting the stream.
+
+### Changed
+- Updated `udx-native` to 1.22.3 (queued UDP packets are copied before a delayed send; delayed acks; one RTT sample per ack) and `dht-rpc` to 6.31.1.
 
 ## [1.0.0] - 2026-12-17
 ### Changed
